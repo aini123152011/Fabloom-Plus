@@ -10,9 +10,9 @@ from zipfile import ZIP_DEFLATED, BadZipFile, ZipFile
 
 from .adapters.kicad import run
 from .adapters.kicad.read import board_data, digest, native_check
-from .checks import check_connectivity, check_layout, validate_contracts
+from .checks import datasheet_inputs, review_design
 from .project import fingerprints, publish_directory, sources, write_json, writer
-from .sourcing import Catalog, estimate_cost
+from .sourcing import Catalog, estimate_cost, price_batch
 from .stencil import check_stencil
 
 LAYERS = (
@@ -41,7 +41,8 @@ def release_inputs(project: Path) -> dict[str, Any]:
     return {
         "hardware": fingerprints(project),
         "sourcing_sha256": digest(project / "sourcing.json"),
-        "contracts": {
+        "contracts": datasheet_inputs(project)
+        | {
             file.relative_to(project).as_posix(): digest(file)
             for file in sorted((project / "contracts").rglob("*"))
             if file.is_file()
@@ -174,6 +175,20 @@ def verify_release(project: Path, package: Path) -> dict[str, Any]:
     Returns:
         复验状态、装配数量、钢网检查结果、文件差异与待核事项。
     """
+    return verify_package(project, package)
+
+
+def verify_package(project: Path, package: Path, design: dict | None = None) -> dict[str, Any]:
+    """复验交付文件，整机验收时复用本次已核对指纹的网表。
+
+    Args:
+        project: 产品根目录。
+        package: 制造包目录。
+        design: 同一次整机复验中的原生设计，独立调用时重新读取。
+
+    Returns:
+        文件、报价、装配和钢网差异。
+    """
     required = [package / name for name in (*DELIVERABLES, "manifest.json")]
     required += [*sources(project), project / "sourcing.json"]
     missing = [str(file) for file in required if not file.is_file()]
@@ -216,7 +231,13 @@ def verify_release(project: Path, package: Path) -> dict[str, Any]:
         issues.append("贴装数量与清单不符。")
     cost = manifest.get("cost")
     quantity = cost.get("quantity") if isinstance(cost, dict) else None
-    if type(quantity) is not int or quantity < 1 or cost != estimate_cost(project, quantity):
+    expected_cost = None
+    if type(quantity) is int and quantity > 0:
+        if design is None:
+            expected_cost = estimate_cost(project, quantity)
+        elif design["files"] == fingerprints(project) and design["schematic"]:
+            expected_cost = price_batch(data, design["schematic"], quantity, None)
+    if expected_cost is None or cost != expected_cost:
         issues.append("批量或成本明细与当前报价不符。")
     else:
         manual.extend(cost["missing"])
@@ -252,20 +273,19 @@ def manufacture(project: Path, output: Path, quantity: int = 5) -> dict[str, obj
     with writer(project), tempfile.TemporaryDirectory(dir=output.parent) as tmp:
         before = release_inputs(project)
         quotation = project / "sourcing.json"
-        layout = check_layout(project)
+        design, checks = review_design(project)
         if (
             native_check(sheet)["status"] != "pass"
-            or layout["status"] in ("fail", "missing")
-            or check_connectivity(project)["status"] != "pass"
+            or checks["layout"]["status"] in ("fail", "missing")
+            or checks["connectivity"]["status"] != "pass"
         ):
             raise ValueError("请先修正原生电气、布线或网表问题。")
-        contracts = validate_contracts(project)
+        contracts = checks["contracts"]
         if contracts["status"] in ("fail", "missing"):
             raise ValueError(f"契约未通过 {contracts}")
-        cost = estimate_cost(project, quantity)
-        if cost["status"] == "fail" or any(
-            "位号" in item or "原生字段" in item for item in cost.get("missing", [])
-        ):
+        data = Catalog.model_validate_json(quotation.read_bytes())
+        cost = price_batch(data, design["schematic"], quantity, None)
+        if cost["status"] == "fail" or cost.get("mapping_errors"):
             raise ValueError(f"清单核验失败 {cost.get('issues')} {cost.get('missing')}")
         stage = Path(tmp) / "release"
         stage.mkdir()
@@ -300,7 +320,7 @@ def manufacture(project: Path, output: Path, quantity: int = 5) -> dict[str, obj
                 if not file.stat().st_size:
                     raise ValueError(f"空制造文件 {file.name}")
                 archive.write(file, file.name)
-        count = assembly_files(board, stage, Catalog.model_validate_json(quotation.read_bytes()))
+        count = assembly_files(board, stage, data)
         write_json(
             stage / "manifest.json",
             {

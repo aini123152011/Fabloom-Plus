@@ -5,6 +5,8 @@ description: 为 Fabloom 产品核验手册、封装、基础库库存和不同�
 
 # 采购与替代料
 
+对已登记手册的器件，使用 `fabloom-datasheet` 为候选准备 `document` 和 `citations.pinout`、`citations.electrical`，绑定候选型号和被替换位号。按基准证据编号填写 `parameters`，逐条确认候选原文、表头、限定值和工况。核对 `technical` 的计算结果和缺口。`scores` 是合格方案的相对成本分，最低整批价为 100 分。
+
 安装工作区中的 `examples/` 路径从 `.fabloom/examples/` 查找，报价与库存按实际采购日期核对。
 
 从需求提取电压、电流、精度、温度范围、封装、引脚和供货约束。逐项引用原厂手册章节或官方库。相同型号的不同厂商分别核对。引脚不兼容时按电路改版评估。

@@ -21,13 +21,17 @@ from .agents import AGENTS, ALIASES
 from .board import revise_board
 from .checks import (
     check_connectivity,
+    check_constraints,
     check_layout,
     get_design_rules,
     render_design,
     validate_contracts,
 )
+from .datasheets import fetch_datasheet, search_datasheets
 from .easyeda_revision import revise_easyeda
+from .extraction import extract_datasheet
 from .integration import doctor, install_skills
+from .modules import compose_drawing
 from .production import manufacture, verify_release
 from .project import (
     compare_design,
@@ -38,6 +42,7 @@ from .project import (
     snapshot,
     sources,
 )
+from .report import review_report
 from .simulation import simulate
 from .sourcing import compare_parts, estimate_cost, refresh_prices
 from .stencil import check_stencil
@@ -231,10 +236,15 @@ command("init", initialize)
 command("doctor", doctor)
 command("install-skills", install_skills)
 command("draw", generate)
+command("compose", compose_drawing)
 command("context", get_project_context)
 command("inspect", inspect_design)
 command("rules", get_design_rules)
 command("validate", validate_contracts)
+command("datasheet", search_datasheets)
+command("extract-datasheet", extract_datasheet)
+command("fetch-datasheet", fetch_datasheet)
+command("constraints", check_constraints)
 command("erc", erc)
 command("connectivity", check_connectivity)
 command("layout", check_layout)
@@ -252,6 +262,7 @@ command("verify-release", verify_release)
 command("easyeda-check", easyeda_check)
 command("revise-easyeda", revise_easyeda)
 command("assess", assess_product)
+command("report", review_report)
 command("prepare-trial", prepare_trial)
 command("record-trial", record_trial)
 

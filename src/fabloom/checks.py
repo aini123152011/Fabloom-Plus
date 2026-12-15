@@ -1,17 +1,19 @@
 """共享工程规则、契约校验、原生检查和图面导出。"""
 
 import math
-import re
 from itertools import combinations
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 from uuid import uuid4
 
 from pydantic import Field, ValidationError, model_validator
 
 from .adapters.kicad.author import Name, StrictModel
-from .adapters.kicad.read import native_check, render
+from .adapters.kicad.read import digest, native_check, render
+from .datasheets import Citation, Document, pdf_path, verify_document
+from .electrical import Direction, Electrical, Report, assignment_issues, check_electrical
 from .project import get_project_context, inspect_design, sources
+from .routing import Routing, check_routing
 
 
 class Pin(StrictModel):
@@ -23,6 +25,7 @@ class Pin(StrictModel):
         voltage_v: 约定的电平上限，单位为伏。
         role: 网络用途，晶振填写 crystal_clock，整网电源主干填写 power_trunk。
         gpio: 控制器的 GPIO 编号，非控制器端点留空。
+        direction: 声明引脚矩阵时指定实际方向，输入 in、输出 out 或双向 io。
         bypass_pin: 同网去耦电容电源端的位号和焊盘号，省略时不检查距离。
         max_distance_mm: 去耦焊盘中心到电源脚中心的上限，默认 3 毫米。
     """
@@ -32,6 +35,7 @@ class Pin(StrictModel):
     voltage_v: float = Field(ge=0)
     role: Name = "signal"
     gpio: int | None = Field(default=None, ge=0)
+    direction: Direction | None = None
     bypass_pin: str | None = Field(default=None, pattern=r"^[^.\s]+\.[^.\s]+$")
     max_distance_mm: float = Field(default=3.0, gt=0)
 
@@ -44,6 +48,159 @@ class PinMap(StrictModel):
     """
 
     pins: list[Pin]
+
+
+class Constraints(StrictModel):
+    """可选的手册与工程约束文件。
+
+    Attributes:
+        documents: 位号到厂商文档的映射。
+        citations: 参数编号到版本内引文的映射。
+        electrical: 可选的原理图约束。
+        routing: 可选的板级约束。
+    """
+
+    documents: dict[Name, Document] = {}
+    citations: dict[Name, Citation] = {}
+    electrical: Electrical | None = None
+    routing: Routing | None = None
+
+
+def registered_constraints(project: Path) -> Constraints:
+    """读取手册和工况，供选型、制造和验收使用。
+
+    Args:
+        project: 产品根目录。
+
+    Returns:
+        已校验的约束，未启用时返回空配置。
+    """
+    path = project / "contracts/constraints.json"
+    if not path.is_file():
+        return Constraints()
+    return Constraints.model_validate_json(path.read_text(encoding="utf-8-sig"))
+
+
+def registered_documents(project: Path) -> dict[str, Document]:
+    """获取已登记的手册。
+
+    Args:
+        project: 产品目录。
+
+    Returns:
+        位号到厂商文档的映射。
+    """
+    return registered_constraints(project).documents
+
+
+def datasheet_inputs(project: Path) -> dict[str, str]:
+    """计算已登记手册的实际指纹，保留旧工程验收摘要。
+
+    Args:
+        project: 产品目录。
+
+    Returns:
+        以工程相对路径为键的手册摘要，缺件由约束检查报告。
+    """
+    inputs = {}
+    for document in registered_documents(project).values():
+        file = pdf_path(project, document.file)
+        key = f"datasheets/{file.name}"
+        if key not in inputs and file.is_file():
+            inputs[key] = digest(file)
+    return inputs
+
+
+def verify_sources(project: Path, spec: Constraints, sheet: dict | None) -> Report:
+    """对同一份原生网表核对所有手册和引文。
+
+    Args:
+        project: 产品根目录。
+        spec: 已解析的约束。
+        sheet: 原生原理图，缺失时为空。
+
+    Returns:
+        仅含手册诊断的报告，供本次检查的各阶段独立复制。
+    """
+    report = Report(citations=spec.citations)
+    if not sheet:
+        report.missing.append("手册核对需要原生原理图。")
+    if not spec.documents or not spec.citations:
+        report.missing.append("缺少手册或参数证据。")
+    for key, item in spec.citations.items():
+        if item.ref not in spec.documents:
+            report.missing.append(f"{key} 缺少 {item.ref} 的手册。")
+    for ref, doc in spec.documents.items():
+        component = (sheet or {}).get("components", {}).get(ref, {})
+        if not component.get("mpn"):
+            report.missing.append(f"{ref} 缺少原生型号。")
+        elif component["mpn"] != doc.mpn:
+            report.issues.append(f"{ref} 原生型号 {component['mpn']} 与手册登记 {doc.mpn} 不符。")
+        citations = {k: v for k, v in spec.citations.items() if v.ref == ref}
+        result = verify_document(project, doc, citations)
+        report.missing.extend(result["missing"])
+        report.issues.extend(result["issues"])
+        report.manual_review.extend(result["manual_review"])
+    return report
+
+
+def evaluate_constraints(
+    project: Path, contracts: dict, design: dict, scope: str, evidence: Report | None = None
+) -> dict[str, Any]:
+    """在同一次原生回读上完成参数追溯和约束检查。
+
+    Args:
+        project: 产品根目录。
+        contracts: 已读取的工程契约。
+        design: 保存后回读的原理图和板数据。
+        scope: all、electrical 或 routing。
+        evidence: 当前回读对应的手册报告，独立调用时即时核验。
+
+    Returns:
+        按证据编号可追溯的模型结果、诊断和综合状态。
+    """
+    spec = Constraints.model_validate(contracts["constraints.json"])
+    sheet = design.get("schematic")
+    report = evidence.model_copy(deep=True) if evidence else verify_sources(project, spec, sheet)
+    if scope != "routing" and spec.electrical and sheet:
+        pins = PinMap.model_validate(contracts.get("pinmap.json", {"pins": []}))
+        check_electrical(spec.electrical, pins.model_dump()["pins"], sheet, report)
+    if scope != "electrical" and spec.routing:
+        if board := design.get("board"):
+            check_routing(spec.routing, board, report)
+        else:
+            report.missing.append("板级约束需要原生 PCB。")
+    if not any(
+        section and any(section.model_dump().values())
+        for name, section in (("electrical", spec.electrical), ("routing", spec.routing))
+        if scope in ("all", name)
+    ):
+        report.missing.append(f"{scope} 范围缺少可执行约束。")
+    return {
+        "status": report.status,
+        **report.model_dump(mode="json"),
+        "documents": spec.model_dump()["documents"],
+        "files": design.get("files", {}),
+    }
+
+
+def check_constraints(
+    project: Path, scope: Literal["all", "electrical", "routing"] = "all"
+) -> dict[str, Any]:
+    """核对原厂证据、引脚矩阵、电气预算与板级约束。
+
+    Args:
+        project: 产品目录。
+        scope: 默认 all 检查所有已声明项目，可限定 electrical 或 routing。
+
+    Returns:
+        引文、实布数据、计算裕量和待复核项，未定义约束时返回 missing。
+    """
+    contracts = get_project_context(project)["contracts"]
+    if "constraints.json" not in contracts:
+        return {"status": "missing", "missing": ["contracts/constraints.json"]}
+    design = inspect_design(project, include_fills=scope != "electrical")
+    return evaluate_constraints(project, contracts, design, scope)
 
 
 class Hole(StrictModel):
@@ -299,6 +456,28 @@ RULES: list[dict[str, str | int]] = [
         "remediation": "调整晶振和负载电容位置，采用同层短路径连接。",
     },
     {
+        "rule_id": "DATASHEET_LIMITS",
+        "stage": "contracts",
+        "scope": "all",
+        "component": "all",
+        "severity": "error",
+        "description": "按已登记手册和原生网表核对复用、偏置、供电、驱动与额定值。",
+        "basis": "constraints.json 的 documents、citations 和 electrical",
+        "capability": "automatic",
+        "remediation": "核对型号、手册版本、引文、引脚角色、实接阻值和最坏工况。",
+    },
+    {
+        "rule_id": "PCB_ROUTING_BUDGET",
+        "stage": "pcb",
+        "scope": "all",
+        "component": "all",
+        "severity": "error",
+        "description": "按工况和实际铜层筛查压降、回流投影、干扰间距及 SI/PI 预算。",
+        "basis": "constraints.json 的 routing 及已保存的 KiCad 填充几何",
+        "capability": "automatic",
+        "remediation": "调整路径、线宽或参考层，重铺铜后复查，结合实测核对估算。",
+    },
+    {
         "rule_id": "VISUAL",
         "stage": "all",
         "scope": "all",
@@ -392,6 +571,26 @@ def validate_contracts(project: Path) -> dict[str, object]:
         检查状态、缺失资料、违例和需要人工复核的协议项。
     """
     context = get_project_context(project)
+    design = (
+        inspect_design(project)
+        if {"pinmap.json", "mechanical.json", "constraints.json"} & context["contracts"].keys()
+        else {}
+    )
+    return _contracts(project, context, design)
+
+
+def _contracts(project: Path, context: dict, design: dict, evidence: Report | None = None) -> dict:
+    """在调用方刚回读的原生数据上检查跨端契约。
+
+    Args:
+        project: 产品目录。
+        context: 本次读取的产品定义和契约。
+        design: 同一次采集的网表和板数据。
+        evidence: 本次已核验的手册，独立校验时省略。
+
+    Returns:
+        契约、引脚和机械检查结果。
+    """
     contracts = context["contracts"]
     modules = context["product"]["modules"]
     issues: list[str] = []
@@ -406,10 +605,18 @@ def validate_contracts(project: Path) -> dict[str, object]:
             missing.append(filename)
     if not contracts and not missing:
         missing.append("尚未定义跨端契约")
-    design = (
-        inspect_design(project) if {"pinmap.json", "mechanical.json"} & contracts.keys() else {}
-    )
+    extra: dict[str, Any] = {}
+    checked_assignments = False
     try:
+        if "constraints.json" in contracts:
+            spec = Constraints.model_validate(contracts["constraints.json"])
+            if spec.electrical or not spec.routing:
+                detail = evaluate_constraints(project, contracts, design, "electrical", evidence)
+                checked_assignments = spec.electrical is not None and bool(design["schematic"])
+                extra["constraints"] = detail
+                issues.extend(detail["issues"])
+                missing.extend(detail["missing"])
+                manual.extend(detail["manual_review"])
         if "pinmap.json" in contracts:
             pins = PinMap.model_validate(contracts["pinmap.json"]).pins
             if not pins:
@@ -417,33 +624,8 @@ def validate_contracts(project: Path) -> dict[str, object]:
             sheet = design["schematic"]
             if not sheet:
                 missing.append("原理图")
-            seen: set[str] = set()
-            gpios: set[tuple[str, int]] = set()
-            levels: dict[str, float] = {}
-            for pin in pins:
-                if pin.gpio is not None:
-                    controller = pin.pin.partition(".")[0]
-                    if (controller, pin.gpio) in gpios:
-                        issues.append(f"{controller} 重复使用 GPIO{pin.gpio}")
-                    gpios.add((controller, pin.gpio))
-                    # KiCad XML 的 pinfunction 来自符号，防止把 GPIO 编号误作焊盘号。
-                    function = (
-                        (sheet or {})
-                        .get("functions", {})
-                        .get(pin.pin, "")
-                        .split("/")[0]
-                        .split("_")[0]
-                    )
-                    number = re.fullmatch(r"(?:IO|P[A-Z])(\d+)", function)
-                    if number and int(number[1]) != pin.gpio:
-                        issues.append(f"{pin.pin} 原生引脚为 {function}，契约为 GPIO{pin.gpio}")
-                if pin.pin in seen:
-                    issues.append(f"重复分配引脚 {pin.pin}")
-                seen.add(pin.pin)
-                if levels.setdefault(pin.net, pin.voltage_v) != pin.voltage_v:
-                    issues.append(f"同网电平冲突 {pin.net}")
-                if sheet and pin.pin not in sheet["nets"].get(pin.net, []):
-                    issues.append(f"原理图中的 {pin.pin} 与契约 {pin.net} 不符")
+            if not checked_assignments:
+                issues.extend(assignment_issues([p.model_dump() for p in pins], sheet))
         if "mechanical.json" in contracts:
             size = Mechanical.model_validate(contracts["mechanical.json"])
             if size.inner_planes and design["board"]:
@@ -477,7 +659,13 @@ def validate_contracts(project: Path) -> dict[str, object]:
     except ValidationError as exc:
         issues.extend(f"字段 {err['loc']} 格式无效 ({err['type']})" for err in exc.errors())
     status = "fail" if issues else "missing" if missing else "manual_review" if manual else "pass"
-    return {"status": status, "issues": issues, "missing": missing, "manual_review": manual}
+    return {
+        "status": status,
+        "issues": issues,
+        "missing": missing,
+        "manual_review": manual,
+        **extra,
+    }
 
 
 def check_connectivity(project: Path) -> dict[str, object]:
@@ -489,7 +677,18 @@ def check_connectivity(project: Path) -> dict[str, object]:
     Returns:
         引脚数量、缺失焊盘、额外焊盘及网络不一致的明细。
     """
-    data = inspect_design(project)
+    return _connectivity(inspect_design(project))
+
+
+def _connectivity(data: dict) -> dict:
+    """对比一次回读中的逻辑引脚和物理焊盘。
+
+    Args:
+        data: 含原理图及板文件的原生回读。
+
+    Returns:
+        连接数量和逐脚差异。
+    """
     sheet, board = data["schematic"], data["board"]
     if not sheet or not board or not sheet["nets"]:
         return {"status": "missing", "reason": "需要原理图网表和 PCB 文件。"}
@@ -632,7 +831,60 @@ def check_layout(project: Path) -> dict[str, object]:
     if not sheet.is_file() or not path.is_file():
         return {"status": "missing", "reason": "原生 DRC 一致性检查需要同名原理图和 PCB。"}
     context = get_project_context(project)
-    design = inspect_design(project)
+    spec = Constraints.model_validate(context["contracts"].get("constraints.json", {}))
+    design = inspect_design(project, include_fills=spec.routing is not None)
+    return _layout(project, context, design)
+
+
+def review_design(project: Path) -> tuple[dict, dict]:
+    """共享一次保存后的采集和证据核验，供改版、制造及整机验收使用。
+
+    Args:
+        project: 产品目录，每次写入后须重新调用。
+
+    Returns:
+        本轮原生回读与契约、连通性、布局报告。
+
+    Raises:
+        ValueError: 同轮检查期间工程或手册发生变化。
+    """
+    context = get_project_context(project)
+    raw = context["contracts"].get("constraints.json")
+    spec = Constraints.model_validate(raw) if raw is not None else None
+    documents = datasheet_inputs(project) if spec else {}
+    design = inspect_design(project, include_fills=bool(spec and spec.routing))
+    evidence = verify_sources(project, spec, design["schematic"]) if spec else None
+    checks = {
+        "contracts": _contracts(project, context, design, evidence),
+        "connectivity": _connectivity(design),
+        "layout": _layout(project, context, design, evidence),
+    }
+    if (
+        design["files"] != context["files"]
+        or get_project_context(project) != context
+        or (spec and documents != datasheet_inputs(project))
+    ):
+        raise ValueError("复核期间工程、契约或手册已变化，请重新运行。")
+    return design, checks
+
+
+def _layout(project: Path, context: dict, design: dict, evidence: Report | None = None) -> dict:
+    """对本轮板数据执行原生 DRC 和板级规则。
+
+    Args:
+        project: 产品根目录。
+        context: 本轮产品定义及契约。
+        design: 需要参考平面时已含实填铜区的原生回读。
+        evidence: 本轮手册报告，独立调用时省略。
+
+    Returns:
+        原生检查与工程规则明细。
+    """
+    if not design["schematic"] or not design["board"]:
+        return {"status": "missing", "reason": "原生 DRC 一致性检查需要同名原理图和 PCB。"}
+    _, path = sources(project)
+    constraints = context["contracts"].get("constraints.json")
+    routing = Constraints.model_validate(constraints).routing if constraints is not None else None
     drc = native_check(path)
     crystal = next(rule for rule in RULES if rule["rule_id"] == "PCB_CRYSTAL_NO_VIA")
     pins = PinMap.model_validate(context["contracts"].get("pinmap.json", {"pins": []})).pins
@@ -647,6 +899,11 @@ def check_layout(project: Path) -> dict[str, object]:
     tracks = check_tracks(design["board"], pins)
     bypass = bypass_distances(design["board"], pins)
     statuses = {r["status"] for r in results + bypass} | {drc["status"], tracks["status"]}
+    extra = {}
+    if routing:
+        detail = evaluate_constraints(project, context["contracts"], design, "routing", evidence)
+        statuses.add(detail["status"])
+        extra["constraints"] = detail
     if not pins and (
         "pinmap.json" in context["contracts"] or "firmware" in context["product"]["modules"]
     ):
@@ -663,6 +920,7 @@ def check_layout(project: Path) -> dict[str, object]:
         "crystal": results,
         "scope": "declared" if pins else "missing",
         "visual": "manual_review",
+        **extra,
     }
 
 

@@ -1,0 +1,23 @@
+Serial4 115200 8N1 - TX 焊桥闭合，RX 已启用弱上拉，短线 lumped RC
+* 电容预算含 105 pF 典型 TVS、线束及接收器。低电平取 0.4 V，高电平下限假设 2.62 V。
+.param series=1k
+.param load=200p
+.param high=3.3
+Vdata src 0 PULSE(0.4 {high} 1u 5n 5n 8.68u 17.36u)
+Rtx src tx {series+50}
+Ctx tx 0 {load}
+Rhost src jack 50
+Cjack jack 0 {load}
+Rrx jack rx {series}
+Crx rx 0 15p
+Vrail supply 0 3.3
+Rpull supply rx 50k
+Rshort supply 0 {series}
+.tran 5n 17u
+.meas tran txhigh FIND v(tx) AT=5.34u
+.meas tran txlow FIND v(tx) AT=14.02u
+.meas tran rxhigh FIND v(rx) AT=5.34u
+.meas tran rxlow FIND v(rx) AT=14.02u
+.meas tran crossing WHEN v(tx)=2.0 RISE=1
+.meas tran shortpower PARAM='3.3*3.3/series'
+.end

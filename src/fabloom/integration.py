@@ -27,6 +27,25 @@ def skill_root() -> Path:
     return bundled if bundled.is_dir() else package.parents[1] / "skills"
 
 
+def skill_files() -> dict[str, bytes]:
+    """收集每个技能的入口和可按需加载的参考资料。
+
+    Returns:
+        相对技能根目录的路径和发行内容，共用目录仅需写入一份。
+
+    Raises:
+        ValueError: 发行包缺少技能源文件。
+    """
+    root = skill_root()
+    files = {}
+    for entry in sorted(root.glob("fabloom-*/SKILL.md")):
+        for path in (entry, *sorted((entry.parent / "references").rglob("*.md"))):
+            files[path.relative_to(root).as_posix()] = path.read_bytes()
+    if not files:
+        raise ValueError("当前安装缺少内置技能。")
+    return files
+
+
 def install_skills(workspace: Path) -> dict:
     """将项目技能安装到通用技能发现目录，检测同名本地修改。
 
@@ -39,23 +58,10 @@ def install_skills(workspace: Path) -> dict:
     Raises:
         ValueError: 未找到内置技能或已有技能与当前版本冲突。
     """
-    target = workspace.resolve() / ".agents/skills"
-    sources = sorted(skill_root().glob("fabloom-*/SKILL.md"))
-    if not sources:
-        raise ValueError("当前安装缺少内置技能。")
-    for source in sources:
-        dest = target / source.parent.name
-        if dest.exists() and (
-            not (dest / source.name).is_file()
-            or (dest / source.name).read_bytes() != source.read_bytes()
-        ):
-            raise ValueError(f"检测到已有技能内容不同，请先核对 {dest}")
-    target.mkdir(parents=True, exist_ok=True)
-    for source in sources:
-        dest = target / source.parent.name
-        if not dest.exists():
-            shutil.copytree(source.parent, dest)
-    return {"directory": str(target), "skills": [s.parent.name for s in sources]}
+    # 保留旧版 Python 导入入口，写入沿用工作区的链接检查和回滚机制。
+    from .workspace import install_skill_files
+
+    return install_skill_files(workspace)
 
 
 async def probe(server: Path | None) -> dict:
@@ -94,7 +100,15 @@ async def probe_core() -> dict:
                 info.serverInfo.name != "fabloom"
                 or reply.isError
                 or not reply.structuredContent
-                or not {"inspect_design", "assess_product", "get_design_rules"} <= tools
+                or not {
+                    "inspect_design",
+                    "assess_product",
+                    "get_design_rules",
+                    "check_constraints",
+                    "search_datasheets",
+                    "extract_datasheet",
+                }
+                <= tools
             ):
                 raise ValueError("服务标识、工具或规则调用无效。")
             return {"status": "pass", "server": info.serverInfo.name, "tools": len(tools)}

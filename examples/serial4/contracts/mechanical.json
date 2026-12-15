@@ -1,0 +1,23 @@
+{
+  "width_mm": 62,
+  "height_mm": 60,
+  "holes": [
+    {"x_mm":5,"y_mm":56,"diameter_mm":2.2},
+    {"x_mm":57,"y_mm":5,"diameter_mm":2.2},
+    {"x_mm":57,"y_mm":56,"diameter_mm":2.2}
+  ],
+  "anchors": {
+    "J1":{"x_mm":30,"y_mm":2.54}, "J2":{"x_mm":47.78,"y_mm":50.8},
+    "J3":{"x_mm":3,"y_mm":6}, "J4":{"x_mm":3,"y_mm":18.7},
+    "J5":{"x_mm":3,"y_mm":31.4}, "J6":{"x_mm":3,"y_mm":44.1},
+    "J7":{"x_mm":59,"y_mm":17.78},
+    "JP1":{"x_mm":23,"y_mm":2.54}, "JP2":{"x_mm":23,"y_mm":15.24},
+    "JP3":{"x_mm":23,"y_mm":27.94}, "JP4":{"x_mm":23,"y_mm":40.64}
+  },
+  "stencil": {
+    "JP1":{"width_mm":3,"height_mm":2,"openings":[]},
+    "JP2":{"width_mm":3,"height_mm":2,"openings":[]},
+    "JP3":{"width_mm":3,"height_mm":2,"openings":[]},
+    "JP4":{"width_mm":3,"height_mm":2,"openings":[]}
+  }
+}

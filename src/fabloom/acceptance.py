@@ -12,9 +12,16 @@ from pydantic import AwareDatetime, Field, StrictFloat, model_validator
 
 from .adapters.kicad.author import Name, StrictModel
 from .adapters.kicad.read import digest, native_check
-from .checks import check_connectivity, check_layout, validate_contracts
-from .production import verify_release
-from .project import fingerprints, product_at, publish_directory, sources, write_json, writer
+from .checks import datasheet_inputs, review_design
+from .production import verify_package
+from .project import (
+    fingerprints,
+    product_at,
+    publish_directory,
+    sources,
+    write_json,
+    writer,
+)
 from .simulation import simulate
 
 
@@ -124,7 +131,7 @@ def design_revision(project: Path) -> str:
     Returns:
         排除审查输出、运行缓存和界面状态的 SHA-256。
     """
-    inputs = fingerprints(project)
+    inputs = fingerprints(project) | datasheet_inputs(project)
     paths = [
         project / name
         for name in ("product.json", "spec.md", "sourcing.json", "qualification.json", "build.py")
@@ -361,11 +368,23 @@ def assess_product(project: Path) -> dict[str, Any]:
     Returns:
         软件复验结果、待测项目、过期记录和样品级结论。
     """
+    return assessment_details(project)[0]
+
+
+def assessment_details(project: Path) -> tuple[dict[str, Any], dict]:
+    """回读一次工程并将本次验收结果与原生坐标一并交给报告生成器。
+
+    Args:
+        project: 待验收工程目录。
+
+    Returns:
+        验收报告和同版本原生设计，缺少验收计划时设计为空。
+    """
     revision = design_revision(project)
     product = product_at(project)
     path = project / "qualification.json"
     if not path.is_file():
-        return {"status": "missing", "revision": revision, "missing": ["qualification.json"]}
+        return {"status": "missing", "revision": revision, "missing": ["qualification.json"]}, {}
     plan = Qualification.model_validate_json(path.read_bytes())
     missing = []
     for name in plan.artifacts:
@@ -380,15 +399,14 @@ def assess_product(project: Path) -> dict[str, Any]:
     if "simulation" in product.modules and not plan.circuits:
         missing.append("仿真电路")
     sheet, _ = sources(project)
-    checks: dict[str, Any] = {
-        "erc": native_check(sheet) if sheet.is_file() else {"status": "missing"},
-        "contracts": validate_contracts(project),
-        "connectivity": check_connectivity(project),
-        "layout": check_layout(project),
-        "production": verify_release(project, project / "production"),
-    }
+    design, checks = review_design(project)
+    checks["erc"] = native_check(sheet) if sheet.is_file() else {"status": "missing"}
+    checks["production"] = verify_package(project, project / "production", design)
     for circuit in plan.circuits:
         checks[f"simulation/{circuit}"] = simulate(project, circuit)
+    for stage in ("contracts", "layout"):
+        if detail := checks[stage].get("constraints"):
+            checks[f"constraints/{stage}"] = {"status": detail["status"]}
     statuses = {item["status"] for item in checks.values()}
     records = read_trials(project)
     replaced = {t.previous for t in records.values() if t.previous}
@@ -423,4 +441,4 @@ def assess_product(project: Path) -> dict[str, Any]:
         "criteria": plan.model_dump()["checks"],
         "trials": active,
         "stale": stale,
-    }
+    }, design

@@ -5,8 +5,9 @@ import re
 import shutil
 import subprocess
 import tempfile
+from itertools import product
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Any
 
 from pydantic import Field
 
@@ -41,10 +42,17 @@ class Limits(StrictModel):
     Attributes:
         metrics: 测量变量名与其最小和最大允许值，采用 SI 单位。
         lowpass: 可选支路，指定后按原理图生成阶跃响应模型。
+        sweep: 手工网表的独立 .param 变量与待测 SI 值，默认仅运行标称值。
+        tolerances_pct: 自动 RC 支路按阻容位号给出的双向公差百分数。
     """
 
     metrics: dict[str, tuple[float, float]] = Field(min_length=1)
     lowpass: dict[Annotated[str, Field(pattern=r"^[a-z][a-z0-9_]*$")], LowPass] = {}
+    sweep: dict[
+        Annotated[str, Field(pattern=r"^[a-z][a-z0-9_]*$")],
+        Annotated[list[float], Field(min_length=1)],
+    ] = {}
+    tolerances_pct: dict[Name, Annotated[float, Field(gt=0, lt=100)]] = {}
 
 
 def nominal(text: str, component: str) -> float:
@@ -83,12 +91,15 @@ def nominal(text: str, component: str) -> float:
     return value
 
 
-def lowpass_deck(sheet: dict, branches: dict[str, LowPass]) -> str:
+def lowpass_deck(
+    sheet: dict, branches: dict[str, LowPass], deviations: dict[str, float] | None = None
+) -> str:
     """从原生两端器件及采样脚生成互相独立的无负载阶跃模型。
 
     Args:
         sheet: KiCad XML 网表回读结果。
         branches: 测量前缀与支路定义的映射。
+        deviations: 按位号指定的实际偏差百分数，默认使用原理图标称值。
 
     Returns:
         Ngspice 网表，包含半幅延迟和十倍时间常数处的电压。
@@ -113,7 +124,8 @@ def lowpass_deck(sheet: dict, branches: dict[str, LowPass]) -> str:
             ends = {by_pin.get(f"{ref}.1"), by_pin.get(f"{ref}.2")}
             if part.get("symbol") != f"Device:{kind}" or ends != {other, out}:
                 raise ValueError(f"{key} 的 {ref} 符号或网络连接不符。")
-            values.append(nominal(part["value"], kind))
+            scale = 1 + (deviations or {}).get(ref, 0) / 100
+            values.append(nominal(part["value"], kind) * scale)
         if len(nets[out]) != 3 or branch.output.split(".")[0] in (
             branch.capacitor,
             branch.resistor,
@@ -137,6 +149,107 @@ def lowpass_deck(sheet: dict, branches: dict[str, LowPass]) -> str:
         raise ValueError("支路时间常数相差超过百倍，请分别仿真。")
     lines.extend([f".tran {min(timings) / 100:.12g} {max(timings) * 12:.12g}", ".end", ""])
     return "\n".join(lines)
+
+
+def corners(criteria: Limits) -> list[dict[str, float]]:
+    """生成独立变量的全部边界组合，首项固定为标称工况。
+
+    Args:
+        criteria: 仿真模型和边界定义。
+
+    Returns:
+        参数绝对值或阻容偏差百分数的组合。
+
+    Raises:
+        ValueError: 变量类型与网表不符、位号无效或组合超过 64 组。
+    """
+    if (criteria.sweep and criteria.lowpass) or (criteria.tolerances_pct and not criteria.lowpass):
+        raise ValueError("手工网表使用 sweep，自动 RC 支路使用 tolerances_pct。")
+    parts = {ref for b in criteria.lowpass.values() for ref in (b.resistor, b.capacitor)}
+    if criteria.tolerances_pct.keys() - parts:
+        raise ValueError("公差位号未出现在 RC 支路中。")
+    axes = criteria.sweep or {ref: [-tol, tol] for ref, tol in criteria.tolerances_pct.items()}
+    if math.prod(map(len, axes.values())) > 64:
+        raise ValueError("工况组合超过 64 组，请按功能拆分。")
+    cases: list[dict[str, float]] = [{}]
+    if axes:
+        cases.extend(dict(zip(axes, values, strict=True)) for values in product(*axes.values()))
+    return cases
+
+
+def parameterize(deck: str, case: dict[str, float]) -> str:
+    """只替换独立数值参数行，保留原网表中其他仿真语句。
+
+    Args:
+        deck: 原始网表。
+        case: 以 SI 单位表示的指定工况。
+
+    Returns:
+        本工况的临时网表正文。
+
+    Raises:
+        ValueError: 缺少唯一的独立参数行。
+    """
+    for name, value in case.items():
+        pattern = rf"(?im)^[ \t]*\.param[ \t]+{re.escape(name)}[ \t]*=[ \t]*[^\s;]+[ \t]*$"
+        deck, count = re.subn(pattern, f".param {name}={value:.15g}", deck)
+        if count != 1:
+            raise ValueError(f"{name} 需要唯一的独立 .param 赋值行。")
+    return deck
+
+
+def run_case(executable: str, model: Path, folder: Path, criteria: Limits) -> dict[str, Any]:
+    """执行单个工况并判定测量完整性与闭区间边界。
+
+    Args:
+        executable: Ngspice 程序路径。
+        model: 该工况的网表。
+        folder: 模型工作目录，用于解析相对包含路径。
+        criteria: 指定测量范围。
+
+    Returns:
+        测量值、错误列表和网表指纹。
+
+    Raises:
+        ValueError: 模型超时或界限顺序错误。
+    """
+    before = digest(model)
+    with tempfile.TemporaryDirectory() as tmp:
+        log = Path(tmp) / "simulation.log"
+        try:
+            process = subprocess.run(
+                [executable, "-n", "-b", "-o", str(log), str(model)],
+                cwd=folder,
+                capture_output=True,
+                timeout=60,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            )
+        except subprocess.TimeoutExpired as exc:
+            raise ValueError("Ngspice 超时。") from exc
+        text = log.read_text(encoding="utf-8", errors="replace") if log.exists() else ""
+    issues = []
+    if (
+        process.returncode
+        or re.search(r"(?im)^\s*(error|fatal)|measurement .*failed", text)
+        or digest(model) != before
+    ):
+        issues.append("仿真未成功结束或网表发生变化。")
+    readings = {}
+    for name, (lower, upper) in criteria.metrics.items():
+        if lower > upper:
+            raise ValueError(f"{name} 最小值大于最大值。")
+        matches = re.findall(rf"(?im)^\s*{re.escape(name)}\s*=\s*([-+0-9.e]+)(?:\s|$)", text)
+        if len(matches) != 1:
+            issues.append(f"{name} 测量缺失或重复")
+            continue
+        value = float(matches[0])
+        if not math.isfinite(value):
+            issues.append(f"{name} 结果不是有限数")
+            continue
+        readings[name] = value
+        if not lower <= value <= upper:
+            issues.append(f"{name}={value} 超出 [{lower}, {upper}]")
+    return {"measurements": readings, "issues": issues, "model_sha256": before}
 
 
 def simulate(project: Path, circuit: str) -> dict[str, object]:
@@ -166,55 +279,44 @@ def simulate(project: Path, circuit: str) -> dict[str, object]:
     if not source.is_file():
         return {"status": "missing", "reason": f"缺少仿真输入 {source.name}"}
     source_before = digest(source)
+    cases = corners(criteria)
+    if criteria.lowpass and model.exists():
+        raise ValueError("自动提取与同名手工网表冲突，请明确选择一种模型。")
+    sheet = schematic_data(source) if criteria.lowpass else {}
+    deck = source.read_text(encoding="utf-8-sig") if criteria.sweep else ""
+    results = []
+    issues: list[str] = []
     with tempfile.TemporaryDirectory() as tmp:
-        log = Path(tmp) / "simulation.log"
-        if criteria.lowpass:
-            if model.exists():
-                raise ValueError("自动提取与同名手工网表冲突，请明确选择一种模型。")
-            model = Path(tmp) / "lowpass.cir"
-            model.write_text(
-                lowpass_deck(schematic_data(source), criteria.lowpass), encoding="ascii"
-            )
-        before = digest(model)
-        try:
-            process = subprocess.run(
-                [executable, "-n", "-b", "-o", str(log), model.name],
-                cwd=model.parent,
-                capture_output=True,
-                timeout=60,
-                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-            )
-        except subprocess.TimeoutExpired as exc:
-            raise ValueError("Ngspice 超时。") from exc
-        text = log.read_text(encoding="utf-8", errors="replace") if log.exists() else ""
-    issues = []
-    if (
-        process.returncode
-        or re.search(r"(?im)^\s*(error|fatal)|measurement .*failed", text)
-        or digest(source) != source_before
-        or digest(limits) != limits_before
-    ):
-        issues.append("仿真未成功结束或源文件发生变化。")
-    readings = {}
-    for name, (lower, upper) in criteria.metrics.items():
-        if lower > upper:
-            raise ValueError(f"{name} 最小值大于最大值。")
-        matches = re.findall(rf"(?im)^\s*{re.escape(name)}\s*=\s*([-+0-9.e]+)(?:\s|$)", text)
-        if len(matches) != 1:
-            issues.append(f"{name} 测量缺失或重复")
-            continue
-        value = float(matches[0])
-        if not math.isfinite(value):
-            issues.append(f"{name} 结果不是有限数")
-            continue
-        readings[name] = value
-        if not lower <= value <= upper:
-            issues.append(f"{name}={value} 超出 [{lower}, {upper}]")
+        for index, case in enumerate(cases):
+            current = model
+            if criteria.lowpass or case:
+                current = Path(tmp) / f"case-{index}.cir"
+                text = (
+                    lowpass_deck(sheet, criteria.lowpass, case)
+                    if criteria.lowpass
+                    else parameterize(deck, case)
+                )
+                current.write_text(text, encoding="utf-8")
+            result = run_case(executable, current, folder, criteria)
+            results.append({"parameters": case, **result})
+            issues.extend(f"工况 {index} {issue}" if index else issue for issue in result["issues"])
+            if digest(source) != source_before or digest(limits) != limits_before:
+                issues.append("仿真期间源文件发生变化。")
+                break
+    extra: dict[str, Any] = {}
+    if len(cases) > 1:
+        extrema = {}
+        for key in criteria.metrics:
+            values = [r["measurements"][key] for r in results if key in r["measurements"]]
+            if values:
+                extrema[key] = [min(values), max(values)]
+        extra = {"cases": results, "extrema": extrema}
     return {
         "status": "fail" if issues else "pass",
-        "measurements": readings,
+        "measurements": results[0]["measurements"],
         "issues": issues,
-        "model_sha256": before,
+        "model_sha256": results[0]["model_sha256"],
         "source_sha256": source_before,
         "limits_sha256": limits_before,
+        **extra,
     }

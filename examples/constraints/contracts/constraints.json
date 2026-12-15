@@ -1,0 +1,71 @@
+{
+  "documents": {
+    "U1": {
+      "mpn": "AP2112K-3.3TRG1", "file": "C51118.pdf",
+      "source": "BCD Semiconductor AP2112, Mar. 2013", "revision": "Rev. 2. 0",
+      "sha256": "21598dc13f91a235ab6f49a24aa4235c31f0c487d6068bb733f5f026f42b35b6"
+    },
+    "U2": {
+      "mpn": "ESP32-C3-WROOM-02-N4", "file": "C2934560.pdf",
+      "source": "Espressif ESP32-C3-WROOM-02 & WROOM-02U Datasheet", "revision": "Version 1.7",
+      "sha256": "622db737a711a75e89185aed850f3854c77d515c32ddf0ba9886653663cfdabe"
+    },
+    "U3": {
+      "mpn": "SHT40-AD1B-R2", "file": "C2909890.pdf",
+      "source": "https://sensirion.com/media/documents/33FD6951/6A7C10A0/HT_DS_Datasheet_SHT4x_V7.3.pdf", "revision": "Version 7.3",
+      "sha256": "8db4a43f17149b76811cfb504caaeca4ef844ddc710cb9b45905c51c7ddfe3c2"
+    },
+    "D1": {
+      "mpn": "ESD5Z5.0T1G", "file": "C82044.pdf",
+      "source": "onsemi ESD5Z2.5T1/D", "revision": "Rev. 13",
+      "sha256": "394ce3fbfd26d8d67810b33189bd1f3382fbee3e4375e29e69cd529f340a8704"
+    }
+  },
+  "citations": {
+    "vin": {"ref":"U1", "page":5, "section":"Recommended Operating Conditions", "parameter":"推荐输入范围 V", "quote":"Supply Voltage V IN 2.5 6.0 V"},
+    "abs": {"ref":"U1", "page":5, "section":"Absolute Maximum Ratings", "parameter":"绝对最大输入 V", "quote":"Power Supply Voltage V CC 6.5 V"},
+    "theta": {"ref":"U1", "page":5, "section":"Absolute Maximum Ratings", "parameter":"无散热片热阻 ℃/W", "quote":"SOT-23-5 184"},
+    "tj": {"ref":"U1", "page":5, "section":"Absolute Maximum Ratings", "parameter":"绝对最高结温 ℃", "quote":"Operating Junction Temperature Range TJ 150"},
+    "module": {"ref":"U2", "page":21, "section":"6.2 Table 6-2", "parameter":"模组电压与外部电源能力", "quote":"VDD33 Power supply voltage 3.0 3.3 3.6 V IV DD Current delivered by external power supply 0.5"},
+    "gpio": {"ref":"U2", "page":11, "section":"3 Table 3-1", "parameter":"模组引脚与 GPIO，I²C 矩阵映射需再核对 SoC 手册", "quote":"IO4 3 I/O/T GPIO4, ADC1_CH4, FSPIHD, MTMS IO5 4 I/O/T GPIO5, ADC2_CH0, FSPIWP, MTDI IO6 5 I/O/T GPIO6, FSPICLK, MTCK IO7 6 I/O/T GPIO7, FSPID, MTDO IO8 7 I/O/T GPIO8 IO9 8 I/O/T GPIO9 GND 9,19 P Ground IO10 10 I/O/T GPIO10, FSPICS0 RXD 11 I/O/T GPIO20, U0RXD TXD 12 I/O/T GPIO21, U0TXD IO18 13 I/O/T GPIO18, USB_D- IO19 14 I/O/T GPIO19, USB_D+ IO3 15 I/O/T GPIO3, ADC1_CH3 IO2 16 I/O/T GPIO2"},
+    "boot": {"ref":"U2", "page":13, "section":"4.1 Table 4-3", "parameter":"上电默认 SPI 启动，GPIO8 上拉兼顾下载模式", "quote":"SPI boot mode 1 Any value 1 Joint download boot mode3 1 1 0"},
+    "vdd": {"ref":"U3", "page":9, "section":"3", "parameter":"供电 V", "quote":"Supply voltage VDD 1.08 3.3 3.6 V"},
+    "sht": {"ref":"U3", "page":17, "section":"5.4", "parameter":"总线方向", "quote":"1 SDA Serial data, bidirectional 2 SCL Serial clock, unidirectional input"},
+    "pull": {"ref":"U3", "page":9, "section":"3", "parameter":"3.3 V 总线上拉电阻最小值 Ω", "quote":"VDD ≥ 1.62 V 390"},
+    "tvs": {"ref":"D1", "page":3, "section":"Electrical Characteristics", "parameter":"工作反压 5 V，5 A 典型钳位 11.6 V", "quote":"ESD5Z5.0T1G/T5G ZF 5.0 0.05 6.2 1.0 11.6 18.6 9.4"}
+  },
+  "electrical": {
+    "pinmux": {
+      "U2.3": {"symbol":"IO4", "gpio":4, "functions":{"scl":"io"}, "resources":{"scl":"I2C0.SCL"}, "evidence":"gpio"},
+      "U2.4": {"symbol":"IO5", "gpio":5, "functions":{"sda":"io"}, "resources":{"sda":"I2C0.SDA"}, "evidence":"gpio"},
+      "U2.7": {"symbol":"IO8", "gpio":8, "functions":{"strap":"in"}, "boot":"up", "evidence":"gpio"},
+      "U2.8": {"symbol":"IO9", "gpio":9, "functions":{"boot":"in"}, "boot":"up", "evidence":"gpio"},
+      "U2.10": {"symbol":"IO10", "gpio":10, "functions":{"led":"out"}, "evidence":"gpio"},
+      "U2.11": {"symbol":"IO20/RXD", "gpio":20, "functions":{"rx":"in"}, "resources":{"rx":"UART0.RX"}, "evidence":"gpio"},
+      "U2.12": {"symbol":"IO21/TXD", "gpio":21, "functions":{"tx":"out"}, "resources":{"tx":"UART0.TX"}, "evidence":"gpio"},
+      "U2.16": {"symbol":"IO2", "gpio":2, "functions":{"strap":"in"}, "boot":"up", "evidence":"gpio"},
+      "U3.1": {"symbol":"SDA", "functions":{"sensor_data":"io"}, "evidence":"sht"},
+      "U3.2": {"symbol":"SCL", "functions":{"sensor_clock":"in"}, "evidence":"sht"}
+    },
+    "supplies": [
+      {"pin":"U1.1", "evidence":"vin", "allowed_v":[2.5,6], "actual_v":[4.75,5]},
+      {"pin":"U2.1", "evidence":"module", "allowed_v":[3,3.6], "actual_v":[3.2,3.4]},
+      {"pin":"U3.3", "evidence":"vdd", "allowed_v":[1.08,3.6], "actual_v":[3.2,3.4]}
+    ],
+    "bias": [
+      {"pin":"U2.7", "resistor":"R5", "direction":"up", "rail":"+3V3", "rail_v":3.3, "ohm":[9000,11000], "tolerance_pct":1, "evidence":"boot"},
+      {"pin":"U2.8", "resistor":"R6", "direction":"up", "rail":"+3V3", "rail_v":3.3, "ohm":[9000,11000], "tolerance_pct":1, "evidence":"boot"},
+      {"pin":"U2.16", "resistor":"R4", "direction":"up", "rail":"+3V3", "rail_v":3.3, "ohm":[9000,11000], "tolerance_pct":1, "evidence":"boot"},
+      {"pin":"U3.1", "resistor":"R7", "direction":"up", "rail":"+3V3", "rail_v":3.3, "ohm":[390,11000], "tolerance_pct":1, "capacitance_pf":100, "rise_ns":1000, "evidence":"pull"},
+      {"pin":"U3.2", "resistor":"R8", "direction":"up", "rail":"+3V3", "rail_v":3.3, "ohm":[390,11000], "tolerance_pct":1, "capacitance_pf":100, "rise_ns":1000, "evidence":"pull"}
+    ],
+    "ratings": [{"ref":"D1", "evidence":"tvs", "unit":"V", "rating":5, "worst":5}],
+    "regulators": [{"ref":"U1", "evidence":["theta","tj"], "input_v":5, "output_v":3.3, "average_a":0.1, "peak_a":0.5, "ambient_c":40, "theta_ja":184, "max_junction_c":150}],
+    "clamps": [{"protector":"D1.1", "protected":"U1.1", "evidence":["tvs","abs"], "clamp_v":11.6, "absolute_v":6.5, "typical":true}]
+  },
+  "routing": {
+    "power": [{"net":"/VBUS", "evidence":"module", "current_a":0.5, "copper_um":35, "rise_c":10, "ambient_c":40, "drop_mv":50}],
+    "pdn": [{"net":"+3V3", "evidence":"module", "step_a":0.4, "duration_us":1, "capacitance_uf":8, "esr_mohm":30, "ripple_mv":100}],
+    "placement": [{"kind":"esd", "pins":["J1.B9","D1.1"], "distance_mm":10, "evidence":"tvs"}]
+  }
+}

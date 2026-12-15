@@ -224,11 +224,12 @@ def mechanical_data(root: list) -> dict | None:
     }
 
 
-def board_data(path: Path) -> dict:
+def board_data(path: Path, include_fills: bool = False) -> dict:
     """解析 PCB 实际板框、钻孔、焊盘、封装姿态、走线与过孔。
 
     Args:
         path: 保存后的原生板文件。
+        include_fills: 按需回读实际填充多边形，默认只返回铜区轮廓。
 
     Returns:
         按位号和网络索引的板图事实，位置和线宽单位为毫米。
@@ -309,6 +310,22 @@ def board_data(path: Path) -> dict:
     return {
         "sha256": digest(path),
         "copper_layers": copper,
+        **(
+            {
+                "filled_copper": [
+                    {
+                        "net": net_name(zone),
+                        "layer": (fields(fill, "layer") or fields(zone, "layer") or [None])[0],
+                        "points": [point[1:] for point in children(points, "xy")],
+                    }
+                    for zone in children(root, "zone")
+                    for fill in children(zone, "filled_polygon")
+                    for points in children(fill, "pts")
+                ]
+            }
+            if include_fills
+            else {}
+        ),
         "mechanical": mechanical,
         "footprints": parts,
         "pads": pads,

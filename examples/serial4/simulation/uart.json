@@ -1,0 +1,7 @@
+{
+  "metrics": {
+    "txhigh":[2,3.31], "txlow":[0,0.8], "rxhigh":[2,3.31], "rxlow":[0,0.8],
+    "crossing":[0.000001,0.000002], "shortpower":[0,0.1]
+  },
+  "sweep": {"series":[990,1010], "load":[1.3e-10,4e-10], "high":[2.62,3.3]}
+}

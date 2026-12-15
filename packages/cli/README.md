@@ -1,6 +1,10 @@
 # Fabloom-Plus
 
-把 Codex、ZCode、Claude Code、Cursor 等 AI 助手接入本地硬件工程。安装器提供 9 个工程技能和 19 个 MCP 工具，支持 KiCad 10 与嘉立创 EDA 专业版，覆盖原生网表核对、PCB 改版、批量成本比较、仿真和制造资料复验。
+把 Codex、ZCode、Claude Code、Cursor 等 AI 助手接入本地硬件工程。安装器提供 13 个工程技能和 24 个 MCP 工具，支持 KiCad 10 与嘉立创 EDA 专业版，覆盖原生网表核对、PCB 改版、批量成本比较、仿真和制造资料复验。
+
+1.2.0 增加手册表格与引脚草案提取、候选料工况复算、单页模块组合及备选布局。用 `fabloom report <工程> <新文件.html>` 查看工程检查和实测判据。制造包复验通过后，可在离线报告中按位号或型号定位贴装件。
+
+用 `fabloom datasheet <工程> <关键词>` 搜索本地原厂 PDF。按 `.fabloom/examples/constraints/` 的样例登记手册、引脚与工况后，运行 `fabloom constraints <工程>` 检查 KiCad 原理图和 PCB。`fabloom simulate .fabloom/examples/constraints transient` 可直接复现电源阶跃扫描。[约束配置](https://github.com/aini123152011/Fabloom-Plus/blob/main/docs/guide.md#手册与工程约束)
 
 [项目主页](https://github.com/aini123152011/Fabloom-Plus) · [27 个客户端的配置方式](https://github.com/aini123152011/Fabloom-Plus/blob/main/docs/guide.md#多客户端接入) · [命令与工具](https://github.com/aini123152011/Fabloom-Plus/blob/main/docs/guide.md#命令和工具)
 

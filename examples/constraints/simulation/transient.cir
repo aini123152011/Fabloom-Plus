@@ -1,0 +1,14 @@
+Fabloom - 3.3 V 供电负载阶跃，线性等效源与输出电容 ESR
+* 工程假设，等效源电阻和电容随工况扫描，稳压环路响应需实测。
+.param rail=3.3
+.param source_r=0.10
+.param effective_c=10u
+Vreg input 0 {rail}
+Rpath input load {source_r}
+Resr load cap 0.03
+Cout cap 0 {effective_c}
+Iload load 0 PULSE(0.1 0.5 5u 100n 100n 10u 50u)
+.tran 10n 30u
+.meas tran vmin MIN v(load) FROM=5u TO=16u
+.meas tran recovered FIND v(load) AT=29u
+.end

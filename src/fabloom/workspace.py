@@ -18,7 +18,7 @@ from pydantic import Field
 from . import __version__
 from .adapters.kicad.author import StrictModel
 from .agents import AGENTS, ALIASES, ZCODE_CONFIGS, Config, config_path, detect_agents
-from .integration import probe_core, skill_root
+from .integration import probe_core, skill_files, skill_root
 from .project import writer
 
 MANIFEST = ".fabloom/manifest.json"
@@ -159,12 +159,48 @@ def _commit(root: Path, changes: dict[str, tuple[bytes | None, bytes | None]]) -
             raise ValueError(f"请复核回滚期间发生变化的文件 {unresolved}") from exc
         raise
     # 仅清理由本次删除产生的空技能目录。用户附加文件会使 rmdir 自动保留目录。
-    for name, (_, after) in changes.items():
-        if after is None and name.endswith("/SKILL.md"):
-            try:
-                (root / name).parent.rmdir()
-            except OSError:
-                pass
+    directories = {
+        (root / name).parent
+        for name, (_, after) in changes.items()
+        if after is None and (name.endswith("/SKILL.md") or "/references/" in name)
+    }
+    for directory in sorted(directories, key=lambda path: len(path.parts), reverse=True):
+        try:
+            directory.rmdir()
+        except OSError:
+            pass
+
+
+def install_skill_files(workspace: Path) -> dict:
+    """按旧版安装方式仅补齐通用技能及随附资料。
+
+    Args:
+        workspace: 目标工作区。
+
+    Returns:
+        安装目录与技能名列表。
+
+    Raises:
+        ValueError: 同名技能缺少入口、内容冲突或路径含链接。
+    """
+    root = workspace.resolve()
+    root.mkdir(parents=True, exist_ok=True)
+    target = root / ".agents/skills"
+    files = skill_files()
+    changes: dict[str, tuple[bytes | None, bytes | None]] = {}
+    with writer(root):
+        for name, data in files.items():
+            path = f".agents/skills/{name}"
+            current = _read(root, path)
+            if current == data:
+                continue
+            if current is not None or (
+                name.endswith("/SKILL.md") and (root / path).parent.exists()
+            ):
+                raise ValueError(f"检测到已有技能内容不同，请先核对 {path}")
+            changes[path] = (None, data)
+        _commit(root, changes)
+    return {"directory": str(target), "skills": sorted({name.partition("/")[0] for name in files})}
 
 
 def _examples() -> dict[str, bytes]:
@@ -178,12 +214,13 @@ def _examples() -> dict[str, bytes]:
         paths = [
             p
             for p in (base / "examples").rglob("*")
-            if p.is_file() and p.suffix in {".py", ".json"}
+            if p.is_file() and p.suffix in {".py", ".json", ".cir"}
         ]
     else:
         project = tomllib.loads((base / "pyproject.toml").read_text(encoding="utf8"))
         files = project["tool"]["hatch"]["build"]["targets"]["wheel"]["force-include"]
         paths = [base / name for name in files if name.startswith("examples/")]
+    paths.extend((base / "knowledge/lessons").glob("*.md"))
     return {".fabloom/" + path.relative_to(base).as_posix(): path.read_bytes() for path in paths}
 
 
@@ -314,13 +351,11 @@ def _resources(agents: dict[str, str]) -> dict[str, bytes]:
     """
     if not agents:
         return {}
-    sources = {p.parent.name: p.read_bytes() for p in skill_root().glob("fabloom-*/SKILL.md")}
-    if not sources:
-        raise ValueError("当前安装缺少内置技能。")
+    sources = skill_files()
     files = _examples()
     for folder in {AGENTS[key].skills for key in agents}:
         for name, data in sources.items():
-            files[f"{folder}/{name}/SKILL.md"] = data
+            files[f"{folder}/{name}"] = data
     return files
 
 
@@ -484,7 +519,8 @@ def _manage(
                 if before is not None
                 and (
                     name == MANIFEST
-                    or name.startswith(".fabloom/examples/")
+                    or name.startswith((".fabloom/examples/", ".fabloom/knowledge/"))
+                    or "/references/" in name
                     or name.endswith("/SKILL.md")
                 )
             }

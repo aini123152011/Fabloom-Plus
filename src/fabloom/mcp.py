@@ -7,14 +7,19 @@ from .adapters.easyeda import easyeda_check
 from .board import revise_board
 from .checks import (
     check_connectivity,
+    check_constraints,
     check_layout,
     get_design_rules,
     render_design,
     validate_contracts,
 )
+from .datasheets import search_datasheets
 from .easyeda_revision import revise_easyeda
+from .extraction import extract_datasheet
+from .modules import compose_drawing
 from .production import verify_release
 from .project import compare_design, get_project_context, inspect_design
+from .report import review_report
 from .simulation import simulate
 from .sourcing import compare_parts, estimate_cost
 from .stencil import check_stencil
@@ -24,6 +29,10 @@ for operation in (
     get_project_context,
     get_design_rules,
     validate_contracts,
+    search_datasheets,
+    extract_datasheet,
+    compose_drawing,
+    check_constraints,
     inspect_design,
     check_connectivity,
     check_layout,
@@ -40,6 +49,7 @@ for operation in (
     prepare_trial,
     record_trial,
     assess_product,
+    review_report,
 ):
     server.add_tool(operation, structured_output=True)
 

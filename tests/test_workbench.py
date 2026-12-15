@@ -129,6 +129,10 @@ def test_skills(tmp_path: Path) -> None:
         f"fabloom-{name}"
         for name in (
             "design",
+            "datasheet",
+            "pinmux",
+            "electrical",
+            "emc",
             "schematic",
             "review",
             "sourcing",
@@ -139,10 +143,17 @@ def test_skills(tmp_path: Path) -> None:
             "companion",
         )
     }
-    for name in installed["skills"]:
-        assert (ROOT / ".agents/skills" / name / "SKILL.md").read_bytes() == (
-            ROOT / "skills" / name / "SKILL.md"
-        ).read_bytes()
+    for path in (ROOT / "skills").rglob("*.md"):
+        relative = path.relative_to(ROOT / "skills")
+        assert (ROOT / ".agents/skills" / relative).read_bytes() == path.read_bytes()
+        assert (Path(installed["directory"]) / relative).read_bytes() == path.read_bytes()
+    reference = Path(installed["directory"]) / "fabloom-pcb/references/routing.md"
+    reference.write_text("本地走线规范", encoding="utf8")
+    with pytest.raises(ValueError, match="内容不同"):
+        install_skills(tmp_path)
+    reference.unlink()
+    install_skills(tmp_path)
+    assert reference.is_file()
     local = Path(installed["directory"]) / "fabloom-design/SKILL.md"
     local.write_text("本地修改", encoding="utf-8")
     with pytest.raises(ValueError, match="内容不同"):
@@ -310,10 +321,22 @@ def test_stdio(product: Path) -> None:
     args = {"project": str(product)}
     climate = Path(__file__).resolve().parents[1] / "examples/climate"
     indicator = climate.parent / "indicator"
+    constrained = shutil.copytree(climate, product.parent / "constraints")
+    shutil.copytree(climate.parent / "constraints", constrained, dirs_exist_ok=True)
     calls = {
         "get_project_context": args,
+        "compose_drawing": {"plan": str(PLAN)},
+        "review_report": {"project": str(indicator), "output": str(product.parent / "review.html")},
         "get_design_rules": {"stage": "pcb"},
         "validate_contracts": args,
+        "search_datasheets": {
+            "project": str(climate),
+            "filename": "C2909890.pdf",
+            "page": 17,
+            "query": "SDA",
+        },
+        "check_constraints": {"project": str(constrained)},
+        "extract_datasheet": {"project": str(constrained), "ref": "U2", "pages": "11,21"},
         "inspect_design": args,
         "check_connectivity": args,
         "check_layout": args,
@@ -363,12 +386,22 @@ def test_stdio(product: Path) -> None:
                 response = await session.call_tool(name, arguments)
                 assert not response.isError, response.content
                 data = response.structuredContent
+                if name == "review_report":
+                    assert data and data["status"] == "missing" and data["assembly_count"] == 4
+                    assert Path(data["output"]).is_file()
+                    continue
                 if name in ("estimate_cost", "assess_product") or (
                     name == "simulate" and not shutil.which("ngspice")
                 ):
                     assert data and data["status"] == "missing"
                     continue
                 assert data and data.get("status") not in ("fail", "missing", "error")
+                if name == "search_datasheets":
+                    assert data["matches"][0]["page"] == 17
+                if name == "check_constraints":
+                    assert data["status"] == "manual_review" and data["results"]
+                if name == "extract_datasheet":
+                    assert data["draft"]["electrical"]["pinmux"]["U2.3"]["gpio"] == 4
                 if name == "render_design":
                     assert Path(data["images"][0]).read_bytes().startswith(b"\x89PNG")
                 if name == "compare_design":

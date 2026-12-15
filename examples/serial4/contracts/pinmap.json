@@ -1,0 +1,23 @@
+{
+  "pins": [
+    {"pin":"J1.1","net":"/TX1","gpio":0,"voltage_v":3.3,"role":"tx1","direction":"out"},
+    {"pin":"J1.2","net":"/RX1","gpio":1,"voltage_v":3.3,"role":"rx1","direction":"in"},
+    {"pin":"J1.6","net":"/TX2","gpio":4,"voltage_v":3.3,"role":"tx2","direction":"out"},
+    {"pin":"J1.7","net":"/RX2","gpio":5,"voltage_v":3.3,"role":"rx2","direction":"in"},
+    {"pin":"J1.11","net":"/TX3","gpio":8,"voltage_v":3.3,"role":"tx3","direction":"out"},
+    {"pin":"J1.12","net":"/RX3","gpio":9,"voltage_v":3.3,"role":"rx3","direction":"in"},
+    {"pin":"J1.16","net":"/TX4","gpio":12,"voltage_v":3.3,"role":"tx4","direction":"out"},
+    {"pin":"J1.17","net":"/RX4","gpio":13,"voltage_v":3.3,"role":"rx4","direction":"in"},
+    {"pin":"J2.11","net":"/SDA","gpio":26,"voltage_v":3.3,"role":"sda","direction":"io"},
+    {"pin":"J2.12","net":"/SCL","gpio":27,"voltage_v":3.3,"role":"scl","direction":"io"},
+    {"pin":"J2.16","net":"+3V3","voltage_v":3.3,"role":"power_trunk"},
+    {"pin":"J7.2","net":"+3V3","voltage_v":3.3,"role":"power","bypass_pin":"C1.1"},
+    {"pin":"J7.1","net":"GND","voltage_v":0,"role":"ground"},
+    {"pin":"J3.1","net":"/COM1_TX","voltage_v":3.3}, {"pin":"J3.2","net":"/COM1_RX","voltage_v":3.3},
+    {"pin":"J4.1","net":"/COM2_TX","voltage_v":3.3}, {"pin":"J4.2","net":"/COM2_RX","voltage_v":3.3},
+    {"pin":"J5.1","net":"/COM3_TX","voltage_v":3.3}, {"pin":"J5.2","net":"/COM3_RX","voltage_v":3.3},
+    {"pin":"J6.1","net":"/COM4_TX","voltage_v":3.3}, {"pin":"J6.2","net":"/COM4_RX","voltage_v":3.3},
+    {"pin":"JP1.2","net":"/EN1","voltage_v":3.3}, {"pin":"JP2.2","net":"/EN2","voltage_v":3.3},
+    {"pin":"JP3.2","net":"/EN3","voltage_v":3.3}, {"pin":"JP4.2","net":"/EN4","voltage_v":3.3}
+  ]
+}

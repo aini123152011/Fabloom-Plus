@@ -1,11 +1,13 @@
 """在独立候选工程中执行可重复的 KiCad 布局和增量改版。"""
 
 import json
+import math
 import os
 import shutil
 import subprocess
 import tempfile
 from collections import Counter
+from itertools import pairwise, product
 from pathlib import Path
 from typing import Any, Literal
 
@@ -14,7 +16,7 @@ from pydantic import Field, model_validator
 from .adapters.kicad import executable
 from .adapters.kicad.author import Name, StrictModel
 from .adapters.kicad.read import digest, native_check, render
-from .checks import Mechanical, check_connectivity, check_layout, validate_contracts
+from .checks import Mechanical, review_design
 from .project import (
     compare_design,
     fingerprints,
@@ -37,12 +39,14 @@ class Placement(StrictModel):
         relative_to: 依赖的位号，默认相对板框。
         angle: 逆时针角度，省略时保留原始方向。
         label: 相对器件原点的位号偏移，仅用于显式调整位号。
+        alternatives: 初次布局时允许尝试的备选偏移，单位与 at 相同。
     """
 
     at: XY
     relative_to: Name | None = None
     angle: float | None = None
     label: XY | None = None
+    alternatives: list[XY] = []
 
 
 class Trace(StrictModel):
@@ -116,6 +120,10 @@ class BoardPlan(StrictModel):
             raise ValueError("整面覆铜仅用于初次布局。")
         if self.inner_planes and self.inner_planes[0] == self.inner_planes[1]:
             raise ValueError("两个内层需分别指定参考地和电源。")
+        if any(p.alternatives for p in self.place.values()) and (
+            not self.create or not self.traces
+        ):
+            raise ValueError("备选位置仅用于已声明走线的初次布局。")
         return self
 
 
@@ -178,6 +186,88 @@ def resolve_positions(plan: BoardPlan, design: dict, size: Mechanical) -> dict[s
         if count == len(pending):
             raise ValueError(f"相对定位存在循环或未知父器件 {sorted(pending)}")
     return positions
+
+
+def choose_positions(plan: BoardPlan, design: dict, size: Mechanical) -> tuple[dict[str, XY], dict]:
+    """在给定备选范围内按焊盘之间的八方向最短路径筛选布局。
+
+    Args:
+        plan: 初次布局或普通改版计划。
+        design: 已同步的原生板数据。
+        size: 板框尺寸和固定锚点。
+
+    Returns:
+        选定的位置和估算布线长度，未声明备选时诊断为空。
+
+    Raises:
+        ValueError: 组合超过 256、端点有歧义或所有候选均无效。
+    """
+    base = resolve_positions(plan, design, size)
+    choices = {ref: [p.at, *p.alternatives] for ref, p in plan.place.items() if p.alternatives}
+    if not choices:
+        return base, {}
+    for ref, anchor in size.anchors.items():
+        if ref not in base or math.dist(base[ref], (anchor.x_mm, anchor.y_mm)) > 1e-5:
+            raise ValueError(f"{ref} 初始位置与机械契约的固定锚点不符。")
+    count = math.prod(map(len, choices.values()))
+    if count > 256:
+        raise ValueError("布局组合超过 256 种，请缩小位置范围。")
+    offsets: dict[str, XY] = {}
+    for trace in plan.traces:
+        for pin in trace.nodes:
+            if not isinstance(pin, str) or pin in offsets:
+                continue
+            centers = design["pad_centers_mm"].get(pin, [])
+            ref = pin.partition(".")[0]
+            at = design["footprints"][ref]["at"]
+            if len(centers) != 1 or len(at) < 2:
+                raise ValueError(f"{pin} 缺少唯一的原生焊盘坐标。")
+            dx, dy = centers[0][0] - at[0], centers[0][1] - at[1]
+            angle = plan.place[ref].angle
+            delta = (
+                math.radians((at[2] if len(at) > 2 else 0) - angle) if angle is not None else 0.0
+            )
+            offsets[pin] = (
+                dx * math.cos(delta) - dy * math.sin(delta),
+                dx * math.sin(delta) + dy * math.cos(delta),
+            )
+    selected: dict[str, XY] = {}
+    best = math.inf
+    trial = plan.model_copy(deep=True)
+    for values in product(*choices.values()):
+        for ref, value in zip(choices, values, strict=True):
+            trial.place[ref].at = value
+        try:
+            positions = resolve_positions(trial, design, size)
+        except ValueError:
+            # 基线已检查定位依赖与网名，偏移后可能有子器件越出板框。
+            continue
+        if any(positions[ref] != base[ref] for ref in size.anchors if ref in positions):
+            continue
+        if len(set(positions.values())) != len(positions):
+            continue
+        length = 0.0
+        for trace in plan.traces:
+            points = []
+            for node in trace.nodes:
+                if isinstance(node, str):
+                    x, y = positions[node.partition(".")[0]]
+                    dx, dy = offsets[node]
+                    points.append((x + dx, y + dy))
+                else:
+                    points.append(node)
+            for first, last in pairwise(points):
+                short, long = sorted((abs(first[0] - last[0]), abs(first[1] - last[1])))
+                length += long + (math.sqrt(2) - 1) * short
+        if length < best - 1e-6:
+            best, selected = length, positions
+    if not selected:
+        raise ValueError("所有布局候选均越界、重合或影响固定锚点。")
+    return selected, {
+        "combinations": count,
+        "estimated_length_mm": round(best, 6),
+        "positions": selected,
+    }
 
 
 def edit_board(board: Path, payload: dict) -> dict:
@@ -245,7 +335,7 @@ def revise_board(project: Path, plan: Path, output: Path) -> dict[str, Any]:
         mechanical = project / "contracts/mechanical.json"
         mechanical_hash = digest(mechanical)
         size = Mechanical.model_validate_json(mechanical.read_bytes())
-        positions = resolve_positions(spec, board, size)
+        positions, optimization = choose_positions(spec, board, size)
         if spec.inner_planes:
             size.inner_planes = spec.inner_planes
         origin = (100.0, 70.0)
@@ -303,13 +393,13 @@ def revise_board(project: Path, plan: Path, output: Path) -> dict[str, Any]:
                     reverse=reverse,
                 ),
             )
-            layout = check_layout(stage)
+            after, checks = review_design(stage)
+            layout = checks["layout"]
             if edit.get("silk_via_conflicts"):
                 layout["status"] = "fail"
                 layout["silk_via_conflicts"] = edit["silk_via_conflicts"]
-            contracts = validate_contracts(stage)
-            connection = check_connectivity(stage)
-            after = inspect_design(stage)
+            contracts = checks["contracts"]
+            connection = checks["connectivity"]
             expected_vias = Counter((v["net"], *v["at"]) for v in board["vias"])
             for name, points in spec.vias.items():
                 expected_vias.update(
@@ -374,6 +464,7 @@ def revise_board(project: Path, plan: Path, output: Path) -> dict[str, Any]:
             "attempts": len(results),
             "snapshot": base,
             "changes": sorted(delta["changes"]),
+            **({"optimization": optimization} if optimization else {}),
             "files": fingerprints(stage),
         }
         write_json(audit / "result.json", result)

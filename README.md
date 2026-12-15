@@ -43,7 +43,20 @@ fabloom doctor --profile core
 fabloom mcp status
 ```
 
-`doctor` 返回 `status: pass` 表示核心环境自检通过。`mcp status` 会建立实际的 stdio 连接，调用一次规则查询并列出各客户端的配置状态。1.0.0 提供 **9 个技能、19 个 MCP 工具和 35 个 CLI 命令**。
+`doctor` 返回 `status: pass` 表示核心环境自检通过。`mcp status` 会建立实际的 stdio 连接，调用一次规则查询并列出各客户端的配置状态。当前源码 1.2.0 提供 **13 个技能、24 个 MCP 工具和 41 个 CLI 命令**。`@latest` 指向 npm 当前正式版。[对照设计方案的功能核查](docs/design-audit.md)
+
+## 从手册到布线
+
+在产品 `datasheets/` 放入原厂 PDF，用 `datasheet` 定位版本、引脚表和电气参数。通过 `contracts/constraints.json` 绑定具体型号、手册摘要、页码和原文。`validate` 对照原生网表检查引脚复用、方向、启动和电气裕量，`layout` 读取实际铜层检查载流、压降与回流。`simulate` 可扫描电源负载和阻容公差。[操作示例与模型范围](docs/guide.md#手册与工程约束)
+
+```powershell
+uv run fabloom datasheet examples/climate SDA --filename C2909890.pdf --page 17
+uv run fabloom extract-datasheet examples/climate U3 9,17 --filename C2909890.pdf --revision "Version 7.3" --source "Sensirion SHT4x V7.3"
+uv run fabloom simulate examples/constraints transient
+uv run fabloom report examples/climate dist/climate-review.html
+```
+
+`extract-datasheet` 输出带表头、页码、原行和物理脚的待核草案。`compare-parts` 在已声明工况下复算候选供电和额定值，按可行方案的含费整批成本评分。`compose` 预览单页模块实例，`revise-board` 可以从指定位置中筛选较短的连线。离线报告能联动位号、焊盘中心和装配清单，展示九项样板判据。首次导出请选新文件名，Climate 缺实测记录时报告仍会生成，命令退出码为 2。[操作手册](docs/guide.md#新建与改版)
 
 > [!TIP]
 > 也可以从 [GitHub Releases](https://github.com/aini123152011/Fabloom-Plus/releases/latest) 下载 `.tgz` 或 Python wheel。使用本地压缩包启动的命令见 [安装手册](docs/guide.md#windows-快速开始)。
@@ -72,10 +85,11 @@ Codex、ZCode、Claude Code、Cursor、Gemini CLI 等 15 个客户端可以直�
 | **Climate C3** | ESP32-C3 与 SHT40 温湿度板、双 EDA 检查、报价、固件和上位机 | [KiCad](examples/climate/hardware/climate.kicad_pro) · [嘉立创](examples/climate/easyeda/climate.epro2) · [复核](examples/climate/audit/review.md) |
 | **双路指示板** | 从空板放置器件，局部移动两颗电阻并重接走线 | [布局](examples/indicator-board.json) · [改版](examples/indicator/audit/review.md) |
 | **四层采样板** | 内层平面、避障布线、从网表提取 RC 低通模型和组合备料 | [板图](examples/sampler-board.json) · [仿真与复核](examples/sampler/audit/review.md) |
+| **Serial4** | 单台服务器四路 3.3 V UART 转有线 TCP，支持选装 IP 屏和远端记录 | [接线与固件](examples/serial4/README.md) · [装配复核](examples/serial4/audit/report.html) |
 | **VBUS 监测支路** | 读取分压与滤波支路，逐引脚检查连接和封装 | [绘图计划](examples/vbus-monitor.json) · [原生检查](examples/vbus-monitor/audit/review.md) |
 
 > [!NOTE]
-> **1.0.0 是工作台软件正式版。** Climate C3 的制板、装配、上电和九项实物验证待完成。嘉立创专业版保留 U3 料号匹配警告。制造文件属于打样候选资料。[实测判据](examples/climate/qualification.json) · [当前验收状态](examples/climate/audit/assessment.json)
+> Climate C3 的制板、装配、上电和九项实物验证待完成。嘉立创专业版保留 U3 料号匹配警告。制造文件属于打样候选资料。[实测判据](examples/climate/qualification.json) · [当前验收状态](examples/climate/audit/assessment.json)
 
 ## 从源码复现
 
@@ -90,4 +104,4 @@ uv run fabloom connectivity examples/climate
 uv run fabloom simulate examples/climate climate
 ```
 
-[工作台设计方案](Fabloom-Plus-设计方案.md) · [开发与验证](docs/guide.md#开发与验证) · [发布流程](docs/guide.md#软件发布) · [问题反馈](https://github.com/aini123152011/Fabloom-Plus/issues)
+[工作台设计方案](Fabloom-Plus-设计方案.md) · [功能与重复项核查](docs/design-audit.md) · [开发与验证](docs/guide.md#开发与验证) · [发布流程](docs/guide.md#软件发布) · [问题反馈](https://github.com/aini123152011/Fabloom-Plus/issues)

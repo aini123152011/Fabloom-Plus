@@ -5,6 +5,10 @@ description: 用 Fabloom-Plus 和 KiCad 10 创建可编辑原理图、从 JSON �
 
 # KiCad 原理图
 
+复用单页模块时用 `compose_drawing` 展开 `blocks` 和 `instances`。逐个指定 `refs`、`nets` 和毫米偏移 `offset`，检查共用地、独立局部网、悬空脚与文字位置。将原组合计划交给 `draw`，保存后用原生网表核对所有实例。
+
+用 `fabloom-datasheet`、`fabloom-pinmux` 和 `fabloom-electrical` 建立 `contracts/constraints.json`。从 `validate` 追溯到实际焊盘、电源和参数原文，核对功能和最坏工况。
+
 1. 用 `fabloom doctor` 检查 KiCad 与 MCP。先查器件手册或官方库，核对引脚、封装和电气上限，记录来源与库存查询时间。
 2. 新工程使用 `fabloom init <目录>`。单页绘图计划的 `parts` 填 `reference`、`symbol`、`value`、`footprint`、毫米坐标 `at` 和可选的 `angle`、`fields`。局部模块优先直连，`wires` 每条路径混用 `R1.1` 等引脚和 `[x,y]` 拐点，在每个分叉点切段。`labels` 用网名映射到实际端点，`nets` 独立列出预期实体引脚，局部网保留前导 `/`，电源符号使用 `#` 位号。
 3. 运行 `fabloom draw <目录> <计划.json>`，需要同步封装时加 `--sync-board`，同步后还要布局布线。检查服务错误和实际回读差异，禁止通过改弱预期网表绕过失败。

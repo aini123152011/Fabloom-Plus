@@ -23,7 +23,7 @@ fabloom mcp status .\my-workspace
 也可以下载 GitHub Release 中的 `.tgz` 到 `dist/` 后从本地文件启动。这里的 `--yes` 属于 npx。
 
 ```powershell
-npx.cmd --yes --package=./dist/zzqbiv05cx-fabloom-1.0.0.tgz fabloom setup .\my-workspace
+npx.cmd --yes --package=./dist/zzqbiv05cx-fabloom-1.2.0.tgz fabloom setup .\my-workspace
 ```
 
 在目标工作区运行 `fabloom init` 或 `fabloom setup` 打开多选菜单。已检测的客户端排在前面并默认勾选，已有工作区只列出可追加的客户端。用 `↑` `↓` 移动、空格切换、`a` 全选、`n` 清空、回车确认。按 `Esc` 或 `Ctrl+C` 取消。`fabloom init --dry-run` 在确认后仅预览变更。`fabloom init <产品目录>` 创建独立硬件产品。
@@ -93,7 +93,7 @@ npm 运行环境按内容摘要保存在 `%LOCALAPPDATA%\Fabloom\runtimes`，可
 
 ```powershell
 uv venv --python 3.12 .venv-fabloom
-uv pip install --python .venv-fabloom/Scripts/python.exe dist/fabloom_plus-1.0.0-py3-none-any.whl
+uv pip install --python .venv-fabloom/Scripts/python.exe dist/fabloom_plus-1.2.0-py3-none-any.whl
 .\.venv-fabloom\Scripts\fabloom.exe setup .\my-workspace --claude --cursor
 .\.venv-fabloom\Scripts\fabloom.exe doctor
 ```
@@ -109,7 +109,7 @@ uv run fabloom connectivity examples/vbus-monitor
 uv run fabloom layout examples/vbus-monitor
 ```
 
-工作区包含九个技能，覆盖总设计、选型、原理图、PCB、仿真、审查、固件、外壳与配套软件。Windows 下安装 Codex CLI 后，以下命令可从项目根目录启动带有本工作台 MCP 的会话。脚本向本次 Codex 进程传入工作目录和 `uv run --locked fabloom-mcp`。已经信任此目录的 Codex 客户端也可以读取项目级配置。[启动脚本](../integrations/codex.ps1) · [项目配置](../.codex/config.toml)
+工作区包含 13 个技能，覆盖总设计、选型、手册、引脚、电气、原理图、PCB、EMC、仿真、审查、固件、外壳与配套软件。Windows 下安装 Codex CLI 后，以下命令可从项目根目录启动带有本工作台 MCP 的会话。脚本向本次 Codex 进程传入工作目录和 `uv run --locked fabloom-mcp`。已经信任此目录的 Codex 客户端也可以读取项目级配置。[启动脚本](../integrations/codex.ps1) · [项目配置](../.codex/config.toml)
 
 ```powershell
 .\integrations\codex.ps1 mcp get fabloom
@@ -137,7 +137,27 @@ uv run fabloom snapshot products/monitor
 
 `draw` 仅在空硬件目录发布新设计。输入采用单页单单元符号，`parts` 的 `at`、`fields`、`labels` 和 `notes` 坐标以毫米计。`wires` 使用 `位号.引脚` 和中间折点，连接点需显式分段。`nets` 列出独立预期，局部网带 `/` 前缀，电源符号从实体引脚表中排除。输入冲突、原生 ERC 错误或回读偏差会中止发布。`--sync-board` 额外执行封装同步，生成的 PCB 仍需布局布线。[完整绘图计划](../examples/vbus-monitor.json)
 
+在单页上复用电路时，把普通绘图计划放进 `blocks`，为每个实例指定模块名 `block`、毫米平移量 `offset`、全部位号映射 `refs` 和全部网络映射 `nets`。电源位号也要映射，电源网保持原名。局部网通过同名标签连接，独立支路须改名。`compose` 可先预览，`draw` 直接接收同一份组合输入。下例在临时文件中生成两组指示电路。
+
+```powershell
+$block = Get-Content examples/indicator.json -Raw -Encoding utf8 | ConvertFrom-Json -AsHashtable
+$instances = foreach ($index in 1,2) {
+    $refs = @{}
+    $nets = @{}
+    foreach ($ref in $block.parts.reference) { $refs[$ref] = "${ref}${index}" }
+    foreach ($net in $block.nets.Keys) {
+        $nets[$net] = if ($net.StartsWith('/')) { "${net}_${index}" } else { $net }
+    }
+    @{block='led'; offset=@(0, (101.6 * ($index - 1))); refs=$refs; nets=$nets}
+}
+$drawing = Join-Path ([IO.Path]::GetTempPath()) ("led-" + [guid]::NewGuid() + ".json")
+@{paper='A3'; blocks=@{led=$block}; instances=$instances} | ConvertTo-Json -Depth 32 | Set-Content -Encoding utf8 $drawing
+uv run fabloom compose $drawing
+```
+
 `revise-board` 使用 KiCad 的 Python 和 `pcbnew` 读写独立候选目录。首次布局设置 `create`，在机械契约中填写板宽和板高，给全部器件指定顶面位置。示例可用下列命令从空目录复现。每次使用新的输出目录。
+
+初次布局且已列出 `traces` 时，可在 `place.D1` 增加 `"alternatives": [[6, 0], [6, 2]]`。候选与 `at` 共用坐标系，含原位置最多枚举 256 种组合。先排除原点越界、重合和移动固定锚点的方案，再根据实际焊盘旋转和指定折点估算水平、垂直及 45 度路径总长，结果见 `optimization`。器件外框、铜净距和布线可行性仍由候选工程的原生检查及图面复核判定。
 
 ```powershell
 uv run fabloom init products/led-source --name indicator
@@ -169,6 +189,11 @@ uv run fabloom compare examples/vbus-monitor 20261214T123030Z-28587ca3
 |---|---|---|
 | `context` | `get_project_context` | 规格、待办、决策、契约和原生文件摘要 |
 | `rules` | `get_design_rules` | 用 `--stage`、`--component`、`--scope` 筛选规则 |
+| `fetch-datasheet` | CLI | 将指定的原厂 HTTPS 直链下载到工程手册目录，返回摘要与页数 |
+| `datasheet` | `search_datasheets` | 在本地 PDF 中按关键词、文件名和物理页检索引文与数值片段 |
+| `extract-datasheet` | `extract_datasheet` | 按指定页提取有表头的参数行、物理脚与 GPIO 待核草案 |
+| `compose` | `compose_drawing` | 展开单页模块实例，校验位号、网络映射和预期端点 |
+| `constraints` | `check_constraints` | 核对型号、摘要、引文及引脚、电气和实布约束 |
 | `validate` | `validate_contracts` | 引脚唯一性、同网电平、原理图映射、板框尺寸、孔位与孔径、孔间重叠、协议正文 |
 | `inspect` | `inspect_design` | 原生网表、板框、圆形钻孔、封装、位置、焊盘、走线、过孔和铜区 |
 | `connectivity` | `check_connectivity` | 逐项比较网表节点与焊盘网络，实际铜连接由 DRC 检查 |
@@ -184,6 +209,7 @@ uv run fabloom compare examples/vbus-monitor 20261214T123030Z-28587ca3
 | `stencil` | `check_stencil` | 在两种 EDA 导出的顶层钢网中逐个匹配开窗，检查禁焊膏区域 |
 | `verify-release` | `verify_release` | 复核当前原生工程、契约、采购快照、制造层、钻孔、BOM 和贴片坐标 |
 | `assess` | `assess_product` | 汇总原生复验、跨端产物、制造包、仿真与样板实测状态 |
+| `report` | `review_report` | 输出离线 HTML，联动装配位号和坐标，显示验收判据与实测状态 |
 | `prepare-trial` | `prepare_trial` | 生成与当前版本绑定的空白实测记录、判据和附件目录 |
 | `record-trial` | `record_trial` | 按版本、批号与样品封存原始实测附件、越界项、修正与复测 |
 
@@ -192,6 +218,63 @@ uv run fabloom compare examples/vbus-monitor 20261214T123030Z-28587ca3
 `pinmap.json` 的 `bypass_pin` 指定同网电容焊盘，`max_distance_mm` 默认 3 mm。按原生焊盘中心量测，重复焊盘取最近一对。方向检查针对水平、垂直和 45 度直线及非分支转角。普通信号为 6 至 8 mil，`power_trunk` 与 `usb_supply` 为 20 至 40 mil。混合供电支路用 `power`，与地网和未声明网络一同列入 `tracks.width_review`，由审图者复核铜宽和回流。[四组去耦约束](../examples/climate/contracts/pinmap.json)
 
 机械契约使用毫米，原点为板框外接矩形的左上角，向右、向下为正。`validate` 读取原生 `Edge.Cuts` 矩形或由四条直边和可选四分之一圆弧组成的圆角矩形，逐个比对声明的圆孔与封装圆形钻孔。额外的定位孔可以存在。缺少板框返回 `missing`，复杂轮廓返回 `manual_review`。圆角附近的板边净距仍需执行原生 DRC。
+
+## 手册与工程约束
+
+在源码根目录复制一份 Climate C3 工程做验证，示例只覆盖声明的位号和工况。已安装工作区中的参考配置位于 `.fabloom/examples/constraints/`，完整的原生工程、手册和历史签认随源码提供。[引脚契约](../examples/constraints/contracts/pinmap.json) · [手册与约束](../examples/constraints/contracts/constraints.json)
+
+```powershell
+$demo = Join-Path ([IO.Path]::GetTempPath()) ("climate-" + [guid]::NewGuid())
+Copy-Item examples/climate $demo -Recurse
+Copy-Item examples/constraints/contracts/*.json "$demo/contracts"
+Copy-Item examples/constraints/simulation/* "$demo/simulation"
+uv run fabloom datasheet $demo SDA --filename C2909890.pdf --page 17
+uv run fabloom extract-datasheet $demo U2 '11,21'
+uv run fabloom extract-datasheet $demo U3 '9,17'
+uv run fabloom constraints $demo
+uv run fabloom validate $demo
+uv run fabloom layout $demo
+uv run fabloom simulate $demo transient
+```
+
+`contracts/constraints.json` 为可选契约。`constraints --scope electrical` 查看原理图，`--scope routing` 查看 PCB，默认检查全部已声明项目。`validate` 和 `layout` 分别在对应阶段自动执行检查。报告的 `results[].evidence` 指向 `citations`，按 `ref` 查找 `documents` 中的手册。手册、契约和仿真文件变化会影响验收指纹，修改已登记手册或契约后需重新生成制造包。`assess` 保留约束检查的待复核状态。
+
+### 固定手册版本
+
+`extract-datasheet` 的 `pages` 为 1 至 32 个逗号分隔的物理页码。已登记手册按版本和摘要读取。新手册同时提供 `--filename`、`--revision`、`--source`，版本页可另填 `--revision-page`。`parameters` 保留原表单位和限定列，`draft` 是待合并的契约片段，逐条核对后保留原有工况与其他位号。`header` 存在时复验页码、章节、表头、原行和参数名，供电范围读取 `min` 与 `max`，绝对最大值禁作推荐工作范围。旧引文缺表头时，数值上限保留待复核状态。扫描件、跨行表头、引脚方向有歧义及外设复用均需核对原图。
+
+从厂商产品页确认订货后缀与封装。运行 `fabloom fetch-datasheet <工程> <HTTPS直链> <文件名.pdf>` 下载到 `datasheets/`，或把已取得的 PDF 放入该目录。下载上限 64 MiB，换版使用新文件名。`datasheet` 在本地检索关键词，`--filename` 和 `--page` 可省略，`--limit` 默认 20。`quantities` 是原文中的候选数值，表格列、条件、单位和扫描页需对照原图确认。
+
+`documents` 使用原生位号作为键，登记 `mpn`、`file`、`source`、`sha256`、可检索的 `revision` 和可选的 `revision_page`。`citations` 记录 `ref`、从 1 开始的 PDF 物理页 `page`、章节 `section`、参数及工况 `parameter`、连续引文 `quote`。核对来源、表头、保证值和脚注后才填写 `reviewed: true`。工作台自动核对原生型号、文件摘要、版本页和引文，手册对工程的适用性由复核者判断。对已登记型号做替代比较时，候选另填 `document`、`citations.pinout` 和 `citations.electrical`，两条引文均需通过复核。
+
+### 引脚与电气
+
+`electrical.pinmux` 按物理脚索引，`symbol` 对应原生功能名，`functions` 把可选 `role` 映射为 `in`、`out` 或 `io`。`pinmap.json` 的 `direction` 表示实际方向。同控制器中需互斥的信号在 `resources` 中填写同一个值。`reserved` 限制接线，`boot` 的 `up` 或 `down` 要有同脚 `bias` 及实际电阻连接。模组 GPIO 与 SoC 外设矩阵需分别查明。
+
+| 项目 | 输入与判据 |
+| --- | --- |
+| `supplies` | `allowed_v` 为推荐工作区间，`actual_v` 包含供电容差和纹波，检查两端的最小裕量 |
+| `logic` | `driver` 和 `receiver` 必须同网，`evidence` 按驱动、接收顺序填写。`voh_min_v` 减 `vih_min_v`、`vil_max_v` 减 `vol_max_v`、`drive_ma` 减 `load_ma` 均须非负 |
+| `bias` | 读取实接电阻，按 `tolerance_pct` 两端核对阻值、最大灌电流及一阶 RC 的 30% 到 70% 上升时间 |
+| `ratings` | 按 `rating × utilization − worst` 核对同单位额定值与使用应力 |
+| `regulators` | 按输入输出压差、平均及峰值负载估算线性耗散，以 `theta_ja` 估算持续结温，需验证板级热阻 |
+| `clamps` | `evidence` 依次引用钳位与绝对上限。典型值提示实测，保证上界超限报告失败 |
+
+示例假设 3.2 至 3.4 V 供电、40 ℃ 环境、100 pF 总线、1% 电阻和 35 µm 铜厚。D1 在 5 A 脉冲下的典型钳位为 11.6 V，U1 的绝对最大输入为 6.5 V，差额为 −5.1 V。应在 U1 输入脚实测插拔瞬态。示例引文保留人工复核，预期结果为 `manual_review`。
+
+### 布线与工况
+
+`routing` 的每项使用 `evidence` 关联工况依据。`power` 依据 IPC-2221 经验式和铜电阻温度系数分别计算载流与压降要求，从实布直线段取最窄宽度，`length_mm` 可额外指定设计长度下限。分支、过孔和并联铜皮需按实际路径复核。既有 `layout` 线宽规则同时生效。
+
+| 项目 | 检查范围 |
+| --- | --- |
+| `returns` | 对 `layer` 上的 `net` 走线投影至 `plane` 层实填 `reference` 铜区，报告 `gaps` 坐标。运行前在 KiCad 中重铺铜并保存，逐层复核回流连通性 |
+| `placement` | `pins` 指定焊盘对，`esd`、`crystal` 按 `distance_mm` 限制最大距离，`isolation` 限制最小距离。晶振检查换层过孔，实际保护路径和晶振禁铜需看图 |
+| `separation` | `victim` 与 `aggressor` 同层铜边间距对比 `clearance_mm`，串扰还需结合边沿、平行长度和层间耦合复核 |
+| `signals` | 按 `height_mm`、`er` 和线宽估算外层零铜厚单端微带阻抗及延迟。`impedance_ohm` 填区间，`delay_ps` 填上限，等长另填 `match_net`、`skew_mm`。内层、圆弧、差分与复杂拓扑需另行分析 |
+| `pdn` | 根据 `step_a`、`duration_us`、`capacitance_uf`、`esr_mohm` 和 `ripple_mv` 计算目标阻抗以及 ESR 与放电引起的下陷。寄生电感、频域阻抗和控制环路需复核 |
+
+`simulate` 默认运行标称值。手工网表的 `sweep` 使用小写参数名与 SI 数值数组，每个 `.param` 赋值独占一行。自动 RC 支路使用 `tolerances_pct`，例如 `{"R1":1,"C1":5}`。支持标称值和最多 64 种离散组合。`cases` 保留每组测量、输入及网表摘要，`extrema` 给出各指标最小值与最大值。任一工况越界即失败。示例以线性等效源、ESR 和输出电容模拟 100 mA 至 500 mA 负载阶跃。[模型](../examples/constraints/simulation/transient.cir) · [扫描判据](../examples/constraints/simulation/transient.json)
 
 ## Climate C3 工作流
 
@@ -223,6 +306,8 @@ uv run fabloom manufacture examples/climate products/climate-lot --quantity 100
 
 ### 组合备料
 
+替代已登记手册的料号时，按原契约的证据编号在 `parameters` 中填写候选原厂引文。每条使用目标位号及候选表格的 `page`、`section`、`parameter`、`quote`、`header` 和 `reviewed`。例如 `supplies[].evidence` 为 `vdd` 时，填写 `parameters.vdd` 的保证电压范围。`technical` 保留原工况和重新计算的裕量。引脚复用、启动、热和保护等关联条件须重新核对，证据不足的方案退出排名。`scores` 为可行方案最低整批成本除以当前整批成本再乘 100，保留两位小数。缺价时暂缓推荐。只提供传统报价的工程沿用原核验口径，评分仅表示指定批量下的相对成本。
+
 `compare-parts --combine` 对每个 `replaces` 选择保留基准或选一种替代。默认最多比较 256 种组合，含基准。候选键使用本次询价内唯一的订货编号。`offer.supplier` 默认 LCSC，其他渠道填写报价方名称。`supplier_fees` 按名称指定整单运费等固定费用，同一家只收一次。LCSC 沿用目录价假设，默认整单费用为零，其他渠道须显式填写。`setup` 是每种料的上料费，`known_total` 是含整单费用的已知批次小计。缺项时查看各方案的 `missing`。技术核验未通过和库存不足的方案排除在排序之外。
 
 下例使用虚拟第二供应商检验临界价格。千板条件下，单独换任一种电容都需要额外支付 6 美元整单费用。两种电容合单后共节省 2.40 美元。实际采购前须换成同一报价时间和币种的真实询价，核对原厂型号与工艺。[演算条件](../examples/sampler/alternatives-scenario.json)
@@ -244,6 +329,8 @@ uv run fabloom revise-easyeda examples/climate/easyeda/page.json examples/climat
 过孔计划的 `x`、`y`、`hole_diameter`、`diameter` 均为 mil，纵轴向上。核验工程和页面、已有铜环位置与计划网名后逐孔写入，重铺所有铜区，保存重载后用原生精度复读全部过孔。Climate 副本新增两颗 GND 缝合孔，原理图保留 U3 的一项警告。[计划](../examples/climate-stitch.json) · [副本复核](../examples/climate/audit/easyeda-stitch/review.md)
 
 ### 实物验收与复测
+
+运行 `uv run fabloom report examples/climate dist/climate-review.html` 生成独立的离线报告。输出需选用制造包和验收输入目录之外的新文件名。报告沿用 `assess` 状态，当前 Climate 工程因缺少样板记录返回退出码 2。制造包复验通过且板框可定位时，按板面、位号、型号和料号筛选贴装件，点击清单或板面标记联动定位。板面以实际焊盘中心和器件原点示意，底面水平镜像，位置仍为板框坐标。装配勾选仅在本页有效。正式结论使用下述带原始附件的实测记录。
 
 在 `qualification.json` 中声明仿真电路、跨端产物、测量工况、单位和允许范围。先运行 `assess`，从输出取 `revision` 和 `criteria`。启用固件、外壳或上位机时，产物清单须覆盖对应目录。软件验收检查交付文件的存在和摘要，固件运行、外壳配合和协议实测在样机上记录。[Climate 验收计划](../examples/climate/qualification.json) · [指示板验收计划](../examples/indicator/qualification.json)
 

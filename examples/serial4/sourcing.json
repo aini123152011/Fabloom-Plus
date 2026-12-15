@@ -1,0 +1,17 @@
+{
+  "captured": "2026-12-15T13:20:00+08:00",
+  "currency": "USD",
+  "assumptions": "JLCPCB MCP 目录单价按一档平推，按件估算含 J7、C1 的载板。扩展料上料费、PCB、组装、税运、线束、另购 W5500-EVB-Pico 和选装屏另计。",
+  "offers": {
+    "C41417332": {"mpn":"HX PM2.54-1x20P ZC","manufacturer":"hanxia","refs":["J1","J2"],"stock":2148,"library":"extended","tiers":{"1":"0.2994"},"verified":true,"source":"https://www.lcsc.com/datasheet/lcsc_datasheet_2409271106_hanxia-HX-PM2-54-1x20P-ZC_C41417332.pdf"},
+    "C49257": {"mpn":"2.54-1*3PPin","manufacturer":"BOOMELE(Boom Precision Elec)","refs":["J3","J4","J5","J6"],"stock":340759,"library":"extended","tiers":{"1":"0.0289"},"verified":true,"source":"https://www.lcsc.com/datasheet/lcsc_datasheet_2212121130_BOOMELE-Boom-Precision-Elec-2-54-1-3P_C49257.pdf"},
+    "C42431787": {"mpn":"PZ2.54-1X4P-H25","manufacturer":"JXTCONN","refs":["J7"],"stock":21209,"library":"extended","tiers":{"1":"0.0212"},"verified":true,"source":"https://jlcpcb.com/partdetail/C42431787"},
+    "C21190": {"mpn":"0603WAF1001T5E","manufacturer":"UNI-ROYAL(Uniroyal Elec)","refs":["R1","R2","R3","R4","R5","R6","R7","R8"],"stock":33209392,"library":"basic","tiers":{"1":"0.0015"},"verified":true,"source":"https://www.lcsc.com/datasheet/lcsc_datasheet_2206010130_UNI-ROYAL-Uniroyal-Elec-0603WAF1001T5E_C21190.pdf"},
+    "C61148": {"mpn":"ESD5Z3.3T1G","manufacturer":"onsemi","refs":["D1","D2","D3","D4","D5","D6","D7","D8"],"stock":346980,"library":"extended","tiers":{"1":"0.0346"},"verified":true,"source":"https://www.lcsc.com/datasheet/lcsc_datasheet_1811031710_onsemi-ESD5Z3-3T1G_C61148.pdf"},
+    "C14663": {"mpn":"CC0603KRX7R9BB104","manufacturer":"YAGEO","refs":["C1"],"stock":34971946,"library":"basic","tiers":{"1":"0.0051"},"verified":true,"source":"https://www.lcsc.com/datasheet/lcsc_datasheet_2211101700_YAGEO-CC0603KRX7R9BB104_C14663.pdf"}
+  },
+  "excluded": {
+    "H1":"M2 非金属化孔", "H2":"M2 非金属化孔", "H3":"M2 非金属化孔",
+    "JP1":"常开铜焊桥", "JP2":"常开铜焊桥", "JP3":"常开铜焊桥", "JP4":"常开铜焊桥"
+  }
+}

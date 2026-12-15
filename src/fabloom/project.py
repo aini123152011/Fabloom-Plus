@@ -14,8 +14,9 @@ from uuid import uuid4
 from pydantic import Field
 
 from .adapters.kicad import run
-from .adapters.kicad.author import Drawing, StrictModel, draw
+from .adapters.kicad.author import StrictModel, draw
 from .adapters.kicad.read import board_data, digest, native_check, schematic_data
+from .modules import read_drawing
 
 
 class Product(StrictModel):
@@ -166,7 +167,7 @@ def get_project_context(project: Path) -> dict[str, Any]:
     """
     product = product_at(project)
     contracts = {}
-    for name in ("pinmap.json", "mechanical.json", "protocol.md"):
+    for name in ("pinmap.json", "mechanical.json", "protocol.md", "constraints.json"):
         path = project / "contracts" / name
         if path.is_file():
             text = path.read_text(encoding="utf-8-sig")
@@ -241,7 +242,7 @@ def generate(root: Path, plan: Path, server: Path | None = None, sync_board: boo
     """
     root = root.resolve()
     product = product_at(root)
-    drawing = Drawing.model_validate_json(plan.read_bytes())
+    drawing = read_drawing(plan)
     hardware = root / "hardware"
     version = run("version")
     if not version.startswith("10."):
@@ -304,11 +305,12 @@ def generate(root: Path, plan: Path, server: Path | None = None, sync_board: boo
     }
 
 
-def inspect_design(project: Path) -> dict[str, Any]:
+def inspect_design(project: Path, include_fills: bool = False) -> dict[str, Any]:
     """从磁盘重新采集原生设计，检测读取期间的并发修改。
 
     Args:
         project: 产品根目录。
+        include_fills: 是否回读逐层填充多边形，默认关闭。
 
     Returns:
         实际器件、网表、封装和几何信息，缺失的设计以空值表示。
@@ -322,7 +324,7 @@ def inspect_design(project: Path) -> dict[str, Any]:
         "product": product_at(project).name,
         "files": before,
         "schematic": schematic_data(sheet) if sheet.is_file() else None,
-        "board": board_data(board) if board.is_file() else None,
+        "board": board_data(board, include_fills) if board.is_file() else None,
     }
     if before != fingerprints(project):
         raise ValueError("采集时原生工程发生变化，请保存后重新读取。")

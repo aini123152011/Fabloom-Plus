@@ -5,6 +5,10 @@ description: 审查 Fabloom 工程的契约、网表、PCB 焊盘映射、DRC �
 
 # 原生复核
 
+用 `review_report` 或 `fabloom report <工程> <新文件.html>` 导出当前版本的离线报告。核对版本指纹、各阶段结论和实测判据。制造包通过复验后，联动位号与板面核对装配，底面按镜像查看。页面勾选仅供本次核对，样板结论由 `record_trial` 归档。
+
+工程定义 `contracts/constraints.json` 时运行 `check_constraints`，按证据编号核对手册、输入预算和实际余量。逐项检查未覆盖的引脚、板级模型及待实测工况。换版后重新生成制造包并复核签认指纹。
+
 安装工作区中的 `examples/` 路径从 `.fabloom/examples/` 查找，复核证据从目标产品读取。
 
 读取 `get_project_context`、`inspect_design` 和 `get_design_rules`。修改前运行 `fabloom snapshot <目录>`，保存返回的标识。修改后重新读取工程，调用 `compare_design` 比较位号、引脚、封装位置、走线和文件摘要。文件摘要变化时也要检查图形、文字和项目设置。

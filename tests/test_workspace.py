@@ -41,12 +41,13 @@ def test_all_agents(tmp_path: Path) -> None:
     installed = runner.invoke(app, ["setup", str(tmp_path), "--all"])
     assert installed.exit_code == 0, installed.output
     report = json.loads(installed.stdout)
-    assert report["mcp"] == {"status": "pass", "server": "fabloom", "tools": 19}
+    assert report["mcp"] == {"status": "pass", "server": "fabloom", "tools": 24}
     assert set(report["agents"]) == set(AGENTS)
     assert set(report["imports"]) == {key for key, value in AGENTS.items() if not value.config}
     for key, client in AGENTS.items():
         destination = tmp_path / report["agents"][key]
-        assert len(list((tmp_path / client.skills).glob("fabloom-*/SKILL.md"))) == 9
+        assert len(list((tmp_path / client.skills).glob("fabloom-*/SKILL.md"))) == 13
+        assert (tmp_path / client.skills / "fabloom-pcb/references/power.md").is_file()
         parsed = Config(destination.read_bytes(), client.schema)
         assert parsed.entry == parsed.target
         if key in ("opencode", "kilo"):
@@ -63,7 +64,9 @@ def test_all_agents(tmp_path: Path) -> None:
         json.loads((tmp_path / ".vscode/mcp.json").read_bytes())["servers"]["fabloom"]["type"]
         == "stdio"
     )
-    assert len(list((tmp_path / ".fabloom/examples").rglob("*.*"))) == 12
+    assert len(list((tmp_path / ".fabloom/examples").rglob("*.*"))) == 16
+    assert (tmp_path / ".fabloom/examples/constraints/simulation/transient.cir").is_file()
+    assert (tmp_path / ".fabloom/knowledge/lessons/via-and-plane.md").is_file()
     assert not workspace.setup(tmp_path, all_agents=True, dry_run=True)["changes"]
     assert workspace.status(tmp_path)["status"] == "pass"
     assert workspace.uninstall(tmp_path)["status"] == "pass"
@@ -189,7 +192,7 @@ def test_zcode_workspace(root: Path, name: str, monkeypatch: pytest.MonkeyPatch)
     assert installed == servers | {
         "fabloom": {"type": "stdio", "command": sys.executable, "args": MCP_ARGS}
     }
-    assert len(list((root / ".zcode/skills").glob("fabloom-*/SKILL.md"))) == 9
+    assert len(list((root / ".zcode/skills").glob("fabloom-*/SKILL.md"))) == 13
     assert not workspace.update(root)["changes"]
     if fallback:
         native = root / ".zcode/config.json"

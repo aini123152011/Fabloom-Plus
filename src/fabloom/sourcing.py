@@ -16,6 +16,9 @@ from mcp.types import TextContent
 from pydantic import Field, ValidationError, model_validator
 
 from .adapters.kicad.author import Name, StrictModel
+from .checks import Constraints, PinMap, registered_constraints, verify_sources
+from .datasheets import Citation, Document, parameter_row, verify_document
+from .electrical import Report, check_electrical
 from .project import inspect_design, write_json
 
 
@@ -190,6 +193,38 @@ def refresh_prices(project: Path, output: Path) -> dict:
     return {"path": str(output.resolve()), "updated": len(catalog.offers)}
 
 
+def batch_terms(
+    quantity: int, setup: str | None, loss_percent: str = "0"
+) -> tuple[Decimal | None, Decimal]:
+    """校验基准与替代报价共用的批量参数。
+
+    Args:
+        quantity: 成品板数量，须为正整数。
+        setup: 每种扩展料的一次性费用，省略时待询。
+        loss_percent: 备料百分比，默认为零。
+
+    Returns:
+        上料费和备料百分比。
+
+    Raises:
+        ValueError: 参数越界、非有限或无法解析。
+    """
+    try:
+        loss = Decimal(loss_percent)
+        fee = Decimal(setup) if setup is not None else None
+    except ArithmeticError as exc:
+        raise ValueError("备料比例和上料费用须为十进制数。") from exc
+    if (
+        type(quantity) is not int
+        or quantity < 1
+        or not loss.is_finite()
+        or not 0 <= loss <= 100
+        or (fee is not None and (not fee.is_finite() or fee < 0))
+    ):
+        raise ValueError("批量须为正整数，备料百分比在 0 至 100 之间，上料费用须为非负有限数。")
+    return fee, loss
+
+
 def estimate_cost(
     project: Path, quantity: int = 5, setup: str | None = None, catalog: Path | None = None
 ) -> dict[str, Any]:
@@ -207,12 +242,7 @@ def estimate_cost(
     Raises:
         ValueError: 板数、费用、位号或报价配置无效。
     """
-    try:
-        setup_fee = Decimal(setup) if setup is not None else None
-    except ArithmeticError as exc:
-        raise ValueError("上料费应为十进制数。") from exc
-    if quantity < 1 or (setup_fee is not None and (not setup_fee.is_finite() or setup_fee < 0)):
-        raise ValueError("批量应为正整数，上料费应为非负有限数。")
+    setup_fee, _ = batch_terms(quantity, setup)
     source = catalog or project / "sourcing.json"
     if not source.is_file():
         return {"status": "missing", "reason": "缺少采购报价快照。"}
@@ -244,7 +274,10 @@ def price_batch(
     Returns:
         每个订货编号的采购量、库存缺口、阶梯价和整板成本。
     """
+    if type(quantity) is not int or quantity < 1:
+        raise ValueError("批量须为正整数。")
     refs = set(data.excluded)
+    mapping_errors: list[str] = []
     missing: list[str] = []
     issues: list[str] = []
     lines: list[dict[str, Any]] = []
@@ -262,8 +295,10 @@ def price_batch(
                 expected["lcsc"] = code
             if absent := expected.keys() - part.keys():
                 missing.append(f"{ref} 缺少原生字段 {sorted(absent)}")
+                mapping_errors.append(missing[-1])
             if any(part[k] != expected[k] for k in expected.keys() & part.keys()):
                 issues.append(f"{ref} 的原生料号与 {code} 不符")
+                mapping_errors.append(issues[-1])
         if not offer.verified:
             missing.append(f"{code} 电气和封装核验")
         needed = int(
@@ -322,8 +357,10 @@ def price_batch(
     actual = set(sheet["components"])
     if refs - actual:
         issues.append(f"清单含多余位号 {sorted(refs - actual)}")
+        mapping_errors.append(issues[-1])
     if actual - refs:
         missing.append(f"缺少报价位号 {sorted(actual - refs)}")
+        mapping_errors.append(missing[-1])
     return {
         "status": "fail" if issues else "missing" if missing else "pass",
         "quantity": quantity,
@@ -334,7 +371,12 @@ def price_batch(
         "known_setup": str(fees),
         "known_per_board": per_board,
         "per_board": None if missing or issues else per_board,
-        **({"supplier_fees": order_fees, "known_total": str(total)} if order_fees else {}),
+        **(
+            {"supplier_fees": order_fees, "known_total": str(total)}
+            if supplier_fees is not None
+            else {}
+        ),
+        **({"mapping_errors": mapping_errors} if mapping_errors else {}),
         "issues": issues,
         "missing": missing,
         "lines": lines,
@@ -351,6 +393,9 @@ class Alternative(StrictModel):
         pinout: 引脚兼容性核对依据，空值表示待核对。
         electrical: 电气、精度和热设计核对依据，空值表示待核对。
         restrictions: 阻止直接替换的具体差异。
+        document: 可选的候选型号手册，替换已登记手册的器件时必填。
+        citations: 候选料手册中分别以 pinout、electrical 索引的证据。
+        parameters: 原契约参数编号到候选料原厂参数行的映射，按位号独立核验。
     """
 
     replaces: Name
@@ -359,6 +404,9 @@ class Alternative(StrictModel):
     pinout: Name | None = None
     electrical: Name | None = None
     restrictions: list[Name] = []
+    document: Document | None = None
+    citations: dict[Literal["pinout", "electrical"], Citation] = {}
+    parameters: dict[Name, Citation] = {}
 
 
 class Options(StrictModel):
@@ -415,7 +463,114 @@ def apply_choices(
                 parts[ref]["lcsc"] = code
             else:
                 parts[ref].pop("lcsc", None)
-    return proposed, {"components": parts}
+    return proposed, {**sheet, "components": parts}
+
+
+def manual_parameters(spec: Constraints) -> set[str]:
+    """收集替代后需要重新核对拓扑、引脚或应用条件的证据编号。
+
+    Args:
+        spec: 原方案的手册和执行约束。
+
+    Returns:
+        供电范围与额定值之外实际参与约束的证据编号。
+    """
+    keys: set[str] = set()
+    if electrical := spec.electrical:
+        keys.update(item.evidence for item in electrical.pinmux.values())
+        keys.update(item.evidence for item in electrical.bias)
+        for group in (electrical.logic, electrical.regulators, electrical.clamps):
+            for pair in group:
+                keys.update(pair.evidence)
+    if spec.routing:
+        for requirements in spec.routing.model_dump().values():
+            keys.update(item["evidence"] for item in requirements)
+    return keys
+
+
+def selection_evidence(
+    spec: Constraints,
+    sheet: dict,
+    selected: dict[str, Alternative],
+    data: Catalog,
+    assignments: list[dict],
+    documents: dict[str, Report],
+) -> dict[str, Any]:
+    """在相同应用工况下代入候选保证值，逐组合复算引脚、电压及降额预算。
+
+    Args:
+        spec: 原始手册和电气约束。
+        sheet: 当前推演方案的网表和料号。
+        selected: 本组合采用的候选料。
+        data: 原始报价，提供目标位号。
+        assignments: 原生工程引脚契约。
+        documents: 同轮已核验的原料证据，按位号索引。
+
+    Returns:
+        约束的明确违例、缺项、待核项和每一项计算结果。
+    """
+    active = spec.model_copy(deep=True)
+    report = Report(citations=active.citations)
+    if not spec.documents or not spec.citations:
+        report.missing.append("缺少手册或参数证据。")
+    for key, citation in spec.citations.items():
+        if citation.ref not in spec.documents:
+            report.missing.append(f"{key} 缺少 {citation.ref} 的手册。")
+    replaced: set[str] = set()
+    manual = manual_parameters(spec)
+    for code, option in selected.items():
+        for ref in data.offers[option.replaces].refs:
+            if ref not in spec.documents:
+                continue
+            replaced.add(ref)
+            if not active.electrical or not option.document:
+                report.missing.append(f"{code} 缺少 {ref} 工况或手册。")
+                continue
+            supplies = [s for s in active.electrical.supplies if s.pin.partition(".")[0] == ref]
+            ratings = [r for r in active.electrical.ratings if r.ref == ref]
+            required = {s.evidence for s in supplies} | {r.evidence for r in ratings}
+            pending = sorted(k for k, v in spec.citations.items() if v.ref == ref and k in manual)
+            if pending:
+                report.manual_review.append(
+                    f"{code} 须复核 {ref} 的复用、热、保护或布线工况 {pending}。"
+                )
+            if not required and not pending:
+                report.missing.append(f"{ref} 缺少可计算的工况。")
+            for key in sorted(required):
+                original = spec.citations.get(key)
+                if not original or original.ref != ref:
+                    report.missing.append(f"原方案缺少 {ref} 的参数 {key}。")
+                    continue
+                item = option.parameters.get(key)
+                if not item or item.ref != ref:
+                    report.missing.append(f"{code} 缺少 {ref} 候选参数 {key}。")
+                    continue
+                report.citations[key] = item
+                row = parameter_row(item.header, item.quote) if item.header else None
+                for supply in supplies:
+                    if supply.evidence != key:
+                        continue
+                    if row and row.unit == "V" and {"min", "max"} <= row.values.keys():
+                        supply.allowed_v = (row.values["min"], row.values["max"])
+                    else:
+                        report.missing.append(f"{code} 的 {key} 需要可核对的最小、最大供电电压。")
+                for rating in ratings:
+                    if rating.evidence != key:
+                        continue
+                    if row and row.values.get("max", 0) > 0 and row.label == original.parameter:
+                        rating.rating = row.values["max"]
+                    else:
+                        report.missing.append(f"{code} 的 {key} 需要同名额定值最大列。")
+    for ref, evidence in documents.items():
+        if ref not in replaced:
+            report.issues.extend(evidence.issues)
+            report.missing.extend(evidence.missing)
+            report.manual_review.extend(evidence.manual_review)
+    if active.electrical and any(active.electrical.model_dump().values()):
+        check_electrical(active.electrical, assignments, sheet, report)
+    else:
+        report.missing.append("缺少电气约束。")
+    return {"status": report.status, **report.model_dump(mode="json", exclude={"citations"})}
 
 
 def compare_parts(
@@ -448,33 +603,39 @@ def compare_parts(
     options = Options.model_validate_json(alternatives.read_bytes())
     if options.captured != data.captured or options.currency != data.currency:
         raise ValueError("请使用同一采集时间和币种的基准与备选报价。")
-    try:
-        loss = Decimal(loss_percent)
-        fee = Decimal(setup) if setup is not None else None
-    except ArithmeticError as exc:
-        raise ValueError("备料比例和上料费用须为十进制数。") from exc
-    if (
-        quantity < 1
-        or not loss.is_finite()
-        or not 0 <= loss <= 100
-        or (fee is not None and (not fee.is_finite() or fee < 0))
-    ):
-        raise ValueError("批量须为正数，备料百分比在 0 至 100 之间，上料费用须为非负有限数。")
+    fee, loss = batch_terms(quantity, setup, loss_percent)
     sheet = inspect_design(project)["schematic"]
     if not sheet:
         return {"status": "missing", "reason": "缺少原生网表。"}
     base = price_batch(data, sheet, quantity, fee, loss, options.supplier_fees)
     # 只有已核对原生映射的基线才允许推演，基准缺货时仍然可查找替代品。
-    if any("位号" in s or "原生" in s for s in base["issues"] + base["missing"]):
+    if base.get("mapping_errors"):
         return {
             "status": base["status"],
             "baseline": base,
             "reason": "请先修复原理图与基准物料映射。",
         }
     comparisons: dict[str, dict[str, Any]] = {}
+    spec = registered_constraints(project)
+    documented = spec.documents
+    technical = bool(spec.electrical or documented or spec.citations)
+    assignments: list[dict] = []
+    documents: dict[str, Report] = {}
+    if technical:
+        pinmap = project / "contracts/pinmap.json"
+        if pinmap.is_file():
+            assignments = PinMap.model_validate_json(
+                pinmap.read_text(encoding="utf-8-sig")
+            ).model_dump()["pins"]
+        for ref, doc in documented.items():
+            citations = {k: v for k, v in spec.citations.items() if v.ref == ref}
+            documents[ref] = verify_sources(
+                project, Constraints(documents={ref: doc}, citations=citations), sheet
+            )
+        base["technical"] = selection_evidence(spec, sheet, {}, data, assignments, documents)
     costs: dict[str, Decimal] = {}
     groups: dict[str, list[str]] = {}
-    if base["status"] == "pass":
+    if base["status"] == "pass" and (not technical or base["technical"]["status"] == "pass"):
         costs["baseline"] = Decimal(base["known_total"])
     for code, option in options.candidates.items():
         original = data.offers.get(option.replaces)
@@ -490,7 +651,32 @@ def compare_parts(
         reasons = list(option.restrictions)
         if not option.offer.verified or not (option.pinout and option.electrical):
             reasons.append("缺少引脚或电气规格核验。")
-        if any(sheet["components"][ref]["footprint"] != option.footprint for ref in original.refs):
+        if (
+            option.document
+            or option.citations
+            or option.parameters
+            or set(original.refs).intersection(documented)
+        ):
+            if not option.document or option.document.mpn != option.offer.mpn:
+                reasons.append("缺少与候选型号一致的手册。")
+            elif set(option.citations) != {"pinout", "electrical"} or any(
+                item.ref not in original.refs for item in option.citations.values()
+            ):
+                reasons.append("候选手册需同时给出目标位号的引脚和电气参数引文。")
+            else:
+                evidence = verify_document(
+                    project,
+                    option.document,
+                    {
+                        **{f"citation/{k}": v for k, v in option.citations.items()},
+                        **{f"parameter/{k}": v for k, v in option.parameters.items()},
+                    },
+                )
+                for diagnostics in evidence.values():
+                    reasons.extend(diagnostics)
+        if any(
+            sheet["components"][ref].get("footprint") != option.footprint for ref in original.refs
+        ):
             reasons.append("原生封装与已核验的候选封装不符。")
         if reasons:
             comparisons[code] = {
@@ -520,18 +706,42 @@ def compare_parts(
             "status": result["status"],
             "cost": result,
         }
-        if result["status"] == "pass":
+        if technical:
+            detail = selection_evidence(spec, mapped, selected, data, assignments, documents)
+            comparisons[key]["technical"] = detail
+            if result["status"] == "pass":
+                comparisons[key]["status"] = detail["status"]
+        if comparisons[key]["status"] == "pass":
             costs[key] = Decimal(result["known_total"])
             if "baseline" in costs:
                 comparisons[key]["batch_saving"] = str(costs["baseline"] - costs[key])
     ranked = sorted(costs, key=lambda code: costs[code])
-    incomplete = "missing" in {base["status"], *(row["status"] for row in comparisons.values())}
+    incomplete = base["status"] == "missing" or any(
+        row.get("cost", {}).get("status") == "missing" for row in comparisons.values()
+    )
+    pending = technical and any(
+        row.get("technical", row)["status"] in {"manual_review", "missing"}
+        for row in [base, *comparisons.values()]
+    )
+    best = costs[ranked[0]] if ranked else Decimal(0)
+    scores = {
+        key: str((100 * best / cost if cost else Decimal(100)).quantize(Decimal("0.01")))
+        for key, cost in costs.items()
+    }
     return {
-        "status": "missing" if incomplete else "pass" if ranked else "fail",
+        "status": "missing"
+        if incomplete
+        else "pass"
+        if ranked
+        else "manual_review"
+        if pending
+        else "fail",
         "loss_percent": str(loss),
         "assumptions": options.assumptions,
         "baseline": base,
         "alternatives": comparisons,
         "ranking": ranked,
+        "scores": scores,
+        "basis": "以满足技术和库存要求的最低整批成本除以该方案整批成本，乘以 100。",
         "recommendation": ranked[0] if ranked and not incomplete else None,
     }

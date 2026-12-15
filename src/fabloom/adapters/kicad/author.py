@@ -300,13 +300,14 @@ async def draw(
                 **part.model_dump(exclude={"at", "fields", "properties"}),
                 position={"x": part.at[0], "y": part.at[1]},
             )
-            response = await edit("get_schematic_pin_locations", reference=part.reference)
-            # 2.10 的工具返回多行文本，拒绝在缺失坐标时猜测引脚位置。
-            pins = re.findall(r"Pin (\S+) .*?: x=([-\d.]+), y=([-\d.]+)", response)
-            if not pins:
-                raise ValueError(f"无法解析 {part.reference} 引脚 {response}")
-            for pin, x, y in pins:
-                locations[f"{part.reference}.{pin}"] = (round(float(x), 5), round(float(y), 5))
+            # 官方纯机械孔没有引脚，MCP 查询会报错。带焊盘的 MountingHole_Pad 仍需核对。
+            if part.symbol != "Mechanical:MountingHole":
+                response = await edit("get_schematic_pin_locations", reference=part.reference)
+                pins = re.findall(r"Pin (\S+) .*?: x=([-\d.]+), y=([-\d.]+)", response)
+                if not pins:
+                    raise ValueError(f"无法解析 {part.reference} 引脚 {response}")
+                for pin, x, y in pins:
+                    locations[f"{part.reference}.{pin}"] = (round(float(x), 5), round(float(y), 5))
             for key, value in part.properties.items():
                 await edit(
                     "set_schematic_component_property",
