@@ -1,11 +1,17 @@
 {
   "name": "@zzqbiv05cx/fabloom",
-  "version": "1.0.0-rc.4",
+  "version": "1.0.0",
   "description": "Fabloom-Plus 多 Agent 硬件工程工作台",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/aini123152011/Fabloom-Plus.git",
+    "directory": "packages/cli"
+  },
+  "homepage": "https://github.com/aini123152011/Fabloom-Plus#readme",
   "type": "module",
   "bin": {"fabloom": "bin/fabloom.mjs"},
   "publishConfig": {"access": "public"},
   "engines": {"node": ">=18.17"},
-  "files": ["bin/fabloom.mjs", "runtime/fabloom_plus-1.0.0rc4-py3-none-any.whl", "runtime/requirements.txt"],
+  "files": ["bin/fabloom.mjs", "runtime/fabloom_plus-1.0.0-py3-none-any.whl", "runtime/requirements.txt"],
   "scripts": {"prepack": "node scripts/pack.mjs"}
 }
