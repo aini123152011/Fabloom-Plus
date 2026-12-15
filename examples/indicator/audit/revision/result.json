@@ -1,0 +1,26 @@
+{
+  "status": "manual_review",
+  "attempts": 1,
+  "snapshot": "20261214T153202Z-7b6e5604",
+  "changes": [
+    "board.footprints.D1",
+    "board.footprints.D2",
+    "board.footprints.R1",
+    "board.footprints.R2",
+    "board.footprints.TP1",
+    "board.footprints.TP2",
+    "board.footprints.TP3",
+    "board.mechanical",
+    "board.tracks",
+    "board.via_count.GND",
+    "board.vias",
+    "board.zones",
+    "files.hardware/indicator.kicad_pcb",
+    "files.hardware/indicator.kicad_pro"
+  ],
+  "files": {
+    "hardware/indicator.kicad_pcb": "45335288573ce38cea5dbfd0e7fa4ec6c16a3a9517112590ece2a9eaca1f9d73",
+    "hardware/indicator.kicad_pro": "e2bbc48c630e58017b3b4a9a5e79377c45c6ed04cc50bcd79a4c347a1b183050",
+    "hardware/indicator.kicad_sch": "d7a70207e77afa51fcfddbba6fe3e1813432a7f55fa56bf8717aac3afa8ad05e"
+  }
+}

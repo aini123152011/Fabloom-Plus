@@ -1,0 +1,83 @@
+{
+  "edit": {
+    "bends": 5,
+    "reconnected": 0,
+    "placed": [
+      "C1",
+      "C2",
+      "C3",
+      "C4",
+      "C5",
+      "C6",
+      "C7",
+      "R1",
+      "R2",
+      "R3",
+      "TP1",
+      "TP2",
+      "TP3",
+      "TP4",
+      "TP5",
+      "TP6",
+      "TP7",
+      "TP8",
+      "U1"
+    ],
+    "silk_via_conflicts": []
+  },
+  "layout": {
+    "status": "manual_review",
+    "drc": {
+      "check": "drc",
+      "version": "10.0.8",
+      "errors": 0,
+      "warnings": 0,
+      "issues": [],
+      "status": "pass"
+    },
+    "tracks": {
+      "status": "pass",
+      "issues": [],
+      "width_review": [
+        "+3V3",
+        "GND"
+      ],
+      "count": 51
+    },
+    "bypass": [
+      {
+        "rule_id": "PCB_BYPASS_DISTANCE",
+        "pin": "U1.5",
+        "bypass_pin": "C4.1",
+        "net": "+3V3",
+        "distance_mm": 1.8707034104849407,
+        "limit_mm": 3.0,
+        "status": "pass"
+      },
+      {
+        "rule_id": "PCB_BYPASS_DISTANCE",
+        "pin": "U1.16",
+        "bypass_pin": "C5.1",
+        "net": "+3V3",
+        "distance_mm": 1.8707034104849407,
+        "limit_mm": 3.0,
+        "status": "pass"
+      }
+    ],
+    "crystal": [],
+    "scope": "declared",
+    "visual": "manual_review"
+  },
+  "contracts": {
+    "status": "pass",
+    "issues": [],
+    "missing": [],
+    "manual_review": []
+  },
+  "connectivity": {
+    "status": "pass",
+    "pins": 48,
+    "pads": 48,
+    "differences": []
+  }
+}

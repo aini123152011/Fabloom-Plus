@@ -1,0 +1,391 @@
+{
+  "product": "indicator",
+  "files": {
+    "hardware/indicator.kicad_pcb": "45335288573ce38cea5dbfd0e7fa4ec6c16a3a9517112590ece2a9eaca1f9d73",
+    "hardware/indicator.kicad_pro": "e2bbc48c630e58017b3b4a9a5e79377c45c6ed04cc50bcd79a4c347a1b183050",
+    "hardware/indicator.kicad_sch": "d7a70207e77afa51fcfddbba6fe3e1813432a7f55fa56bf8717aac3afa8ad05e"
+  },
+  "schematic": {
+    "sha256": "d7a70207e77afa51fcfddbba6fe3e1813432a7f55fa56bf8717aac3afa8ad05e",
+    "components": {
+      "D1": {
+        "value": "RED",
+        "footprint": "LED_SMD:LED_0603_1608Metric",
+        "symbol": "Device:LED",
+        "lcsc": "C2286",
+        "mpn": "KT-0603R",
+        "manufacturer": "Hubei KENTO Elec"
+      },
+      "D2": {
+        "value": "RED",
+        "footprint": "LED_SMD:LED_0603_1608Metric",
+        "symbol": "Device:LED",
+        "lcsc": "C2286",
+        "mpn": "KT-0603R",
+        "manufacturer": "Hubei KENTO Elec"
+      },
+      "R1": {
+        "value": "1k",
+        "footprint": "Resistor_SMD:R_0603_1608Metric",
+        "symbol": "Device:R",
+        "lcsc": "C21190",
+        "mpn": "0603WAF1001T5E",
+        "manufacturer": "UNI-ROYAL(Uniroyal Elec)"
+      },
+      "R2": {
+        "value": "1k",
+        "footprint": "Resistor_SMD:R_0603_1608Metric",
+        "symbol": "Device:R",
+        "lcsc": "C21190",
+        "mpn": "0603WAF1001T5E",
+        "manufacturer": "UNI-ROYAL(Uniroyal Elec)"
+      },
+      "TP1": {
+        "value": "IN A",
+        "footprint": "TestPoint:TestPoint_Pad_D1.5mm",
+        "symbol": "Connector:TestPoint"
+      },
+      "TP2": {
+        "value": "IN B",
+        "footprint": "TestPoint:TestPoint_Pad_D1.5mm",
+        "symbol": "Connector:TestPoint"
+      },
+      "TP3": {
+        "value": "RETURN",
+        "footprint": "TestPoint:TestPoint_Pad_D1.5mm",
+        "symbol": "Connector:TestPoint"
+      }
+    },
+    "nets": {
+      "/IN_A": [
+        "R1.1",
+        "TP1.1"
+      ],
+      "/IN_B": [
+        "R2.1",
+        "TP2.1"
+      ],
+      "/LED_A": [
+        "D1.2",
+        "R1.2"
+      ],
+      "/LED_B": [
+        "D2.2",
+        "R2.2"
+      ],
+      "GND": [
+        "D1.1",
+        "D2.1",
+        "TP3.1"
+      ]
+    },
+    "functions": {
+      "TP1.1": "1_1",
+      "TP2.1": "1_1",
+      "D1.2": "A_2",
+      "D2.2": "A_2",
+      "D1.1": "K_1",
+      "D2.1": "K_1",
+      "TP3.1": "1_1"
+    }
+  },
+  "board": {
+    "sha256": "45335288573ce38cea5dbfd0e7fa4ec6c16a3a9517112590ece2a9eaca1f9d73",
+    "mechanical": {
+      "width_mm": 24,
+      "height_mm": 16,
+      "round_drills": []
+    },
+    "footprints": {
+      "TP3": {
+        "footprint": "TestPoint:TestPoint_Pad_D1.5mm",
+        "value": "RETURN",
+        "at": [
+          121.5,
+          78
+        ],
+        "layer": "F.Cu",
+        "board_mm": [
+          21.5,
+          8
+        ]
+      },
+      "D1": {
+        "footprint": "LED_SMD:LED_0603_1608Metric",
+        "value": "RED",
+        "at": [
+          114,
+          75,
+          180
+        ],
+        "layer": "F.Cu",
+        "board_mm": [
+          14,
+          5
+        ]
+      },
+      "R1": {
+        "footprint": "Resistor_SMD:R_0603_1608Metric",
+        "value": "1k",
+        "at": [
+          108,
+          75
+        ],
+        "layer": "F.Cu",
+        "board_mm": [
+          8,
+          5
+        ]
+      },
+      "TP2": {
+        "footprint": "TestPoint:TestPoint_Pad_D1.5mm",
+        "value": "IN B",
+        "at": [
+          102.5,
+          81
+        ],
+        "layer": "F.Cu",
+        "board_mm": [
+          2.5,
+          11
+        ]
+      },
+      "D2": {
+        "footprint": "LED_SMD:LED_0603_1608Metric",
+        "value": "RED",
+        "at": [
+          114,
+          81,
+          180
+        ],
+        "layer": "F.Cu",
+        "board_mm": [
+          14,
+          11
+        ]
+      },
+      "TP1": {
+        "footprint": "TestPoint:TestPoint_Pad_D1.5mm",
+        "value": "IN A",
+        "at": [
+          102.5,
+          75
+        ],
+        "layer": "F.Cu",
+        "board_mm": [
+          2.5,
+          5
+        ]
+      },
+      "R2": {
+        "footprint": "Resistor_SMD:R_0603_1608Metric",
+        "value": "1k",
+        "at": [
+          108,
+          81
+        ],
+        "layer": "F.Cu",
+        "board_mm": [
+          8,
+          11
+        ]
+      }
+    },
+    "pads": {
+      "TP3.1": "GND",
+      "D1.1": "GND",
+      "D1.2": "/LED_A",
+      "R1.1": "/IN_A",
+      "R1.2": "/LED_A",
+      "TP2.1": "/IN_B",
+      "D2.1": "GND",
+      "D2.2": "/LED_B",
+      "TP1.1": "/IN_A",
+      "R2.1": "/IN_B",
+      "R2.2": "/LED_B"
+    },
+    "via_count": {
+      "GND": 3
+    },
+    "vias": [
+      {
+        "net": "GND",
+        "at": [
+          119.5,
+          78
+        ]
+      },
+      {
+        "net": "GND",
+        "at": [
+          117,
+          75
+        ]
+      },
+      {
+        "net": "GND",
+        "at": [
+          117,
+          81
+        ]
+      }
+    ],
+    "tracks": [
+      {
+        "net": "GND",
+        "start": [
+          114.7875,
+          81
+        ],
+        "mid": [],
+        "end": [
+          117,
+          81
+        ],
+        "width": [
+          0.51
+        ],
+        "layer": [
+          "F.Cu"
+        ]
+      },
+      {
+        "net": "GND",
+        "start": [
+          121.5,
+          78
+        ],
+        "mid": [],
+        "end": [
+          119.5,
+          78
+        ],
+        "width": [
+          0.51
+        ],
+        "layer": [
+          "F.Cu"
+        ]
+      },
+      {
+        "net": "GND",
+        "start": [
+          114.7875,
+          75
+        ],
+        "mid": [],
+        "end": [
+          117,
+          75
+        ],
+        "width": [
+          0.51
+        ],
+        "layer": [
+          "F.Cu"
+        ]
+      },
+      {
+        "net": "/LED_A",
+        "start": [
+          108.825,
+          75
+        ],
+        "mid": [],
+        "end": [
+          113.2125,
+          75
+        ],
+        "width": [
+          0.2
+        ],
+        "layer": [
+          "F.Cu"
+        ]
+      },
+      {
+        "net": "/IN_A",
+        "start": [
+          102.5,
+          75
+        ],
+        "mid": [],
+        "end": [
+          107.175,
+          75
+        ],
+        "width": [
+          0.2
+        ],
+        "layer": [
+          "F.Cu"
+        ]
+      },
+      {
+        "net": "/IN_B",
+        "start": [
+          102.5,
+          81
+        ],
+        "mid": [],
+        "end": [
+          107.175,
+          81
+        ],
+        "width": [
+          0.2
+        ],
+        "layer": [
+          "F.Cu"
+        ]
+      },
+      {
+        "net": "/LED_B",
+        "start": [
+          108.825,
+          81
+        ],
+        "mid": [],
+        "end": [
+          113.2125,
+          81
+        ],
+        "width": [
+          0.2
+        ],
+        "layer": [
+          "F.Cu"
+        ]
+      }
+    ],
+    "zones": [
+      {
+        "net": "GND",
+        "layers": [
+          "B.Cu"
+        ],
+        "filled": true,
+        "outlines": [
+          [
+            [
+              100,
+              70
+            ],
+            [
+              124,
+              70
+            ],
+            [
+              124,
+              86
+            ],
+            [
+              100,
+              86
+            ]
+          ]
+        ]
+      }
+    ]
+  }
+}

@@ -1,0 +1,658 @@
+{
+  "product": "climate",
+  "files": {
+    "hardware/climate.kicad_pcb": "cff49a29c5e89f07ff40b4eb9d1e41290355dfd49502deaa2b2b72a9bfad38f5",
+    "hardware/climate.kicad_pro": "42699e9849916eb846cab4c030ed29fcde6f93de2c2bb371e6ee2b87443a5a9a",
+    "hardware/climate.kicad_sch": "93c6e0c353070b88498b7dfbb862113bc967875d59d0c88de4629928d9704bc7"
+  },
+  "schematic": {
+    "sha256": "93c6e0c353070b88498b7dfbb862113bc967875d59d0c88de4629928d9704bc7",
+    "components": {
+      "C1": {
+        "value": "1u",
+        "footprint": "Capacitor_SMD:C_0603_1608Metric",
+        "symbol": "Device:C",
+        "lcsc": "C15849",
+        "mpn": "CL10A105KB8NNNC",
+        "manufacturer": "Samsung Electro-Mechanics"
+      },
+      "C2": {
+        "value": "10u",
+        "footprint": "Capacitor_SMD:C_0603_1608Metric",
+        "symbol": "Device:C",
+        "lcsc": "C19702",
+        "mpn": "CL10A106KP8NNNC",
+        "manufacturer": "Samsung Electro-Mechanics"
+      },
+      "C3": {
+        "value": "10u",
+        "footprint": "Capacitor_SMD:C_0603_1608Metric",
+        "symbol": "Device:C",
+        "lcsc": "C19702",
+        "mpn": "CL10A106KP8NNNC",
+        "manufacturer": "Samsung Electro-Mechanics"
+      },
+      "C4": {
+        "value": "100n",
+        "footprint": "Capacitor_SMD:C_0603_1608Metric",
+        "symbol": "Device:C",
+        "lcsc": "C14663",
+        "mpn": "CC0603KRX7R9BB104",
+        "manufacturer": "YAGEO"
+      },
+      "C5": {
+        "value": "1u",
+        "footprint": "Capacitor_SMD:C_0603_1608Metric",
+        "symbol": "Device:C",
+        "lcsc": "C15849",
+        "mpn": "CL10A105KB8NNNC",
+        "manufacturer": "Samsung Electro-Mechanics"
+      },
+      "C6": {
+        "value": "100n",
+        "footprint": "Capacitor_SMD:C_0603_1608Metric",
+        "symbol": "Device:C",
+        "lcsc": "C14663",
+        "mpn": "CC0603KRX7R9BB104",
+        "manufacturer": "YAGEO"
+      },
+      "D1": {
+        "value": "ESD5Z5.0",
+        "footprint": "Diode_SMD:D_SOD-523",
+        "symbol": "Device:D_Zener",
+        "lcsc": "C82044",
+        "mpn": "ESD5Z5.0T1G",
+        "manufacturer": "onsemi"
+      },
+      "D2": {
+        "value": "RED",
+        "footprint": "LED_SMD:LED_0603_1608Metric",
+        "symbol": "Device:LED",
+        "lcsc": "C2286",
+        "mpn": "KT-0603R",
+        "manufacturer": "Hubei KENTO Elec"
+      },
+      "J1": {
+        "value": "USB4135",
+        "footprint": "Connector_USB:USB_C_Receptacle_GCT_USB4135-GF-A_6P_TopMnt_Horizontal",
+        "symbol": "Connector:USB_C_Receptacle_PowerOnly_6P",
+        "lcsc": "C5438410",
+        "mpn": "USB4135-GF-A",
+        "manufacturer": "Global Connector Technology"
+      },
+      "R1": {
+        "value": "5.1k",
+        "footprint": "Resistor_SMD:R_0603_1608Metric",
+        "symbol": "Device:R",
+        "lcsc": "C23186",
+        "mpn": "0603WAF5101T5E",
+        "manufacturer": "UNI-ROYAL(Uniroyal Elec)"
+      },
+      "R2": {
+        "value": "5.1k",
+        "footprint": "Resistor_SMD:R_0603_1608Metric",
+        "symbol": "Device:R",
+        "lcsc": "C23186",
+        "mpn": "0603WAF5101T5E",
+        "manufacturer": "UNI-ROYAL(Uniroyal Elec)"
+      },
+      "R3": {
+        "value": "10k",
+        "footprint": "Resistor_SMD:R_0603_1608Metric",
+        "symbol": "Device:R",
+        "lcsc": "C25804",
+        "mpn": "0603WAF1002T5E",
+        "manufacturer": "UNI-ROYAL(Uniroyal Elec)"
+      },
+      "R4": {
+        "value": "10k",
+        "footprint": "Resistor_SMD:R_0603_1608Metric",
+        "symbol": "Device:R",
+        "lcsc": "C25804",
+        "mpn": "0603WAF1002T5E",
+        "manufacturer": "UNI-ROYAL(Uniroyal Elec)"
+      },
+      "R5": {
+        "value": "10k",
+        "footprint": "Resistor_SMD:R_0603_1608Metric",
+        "symbol": "Device:R",
+        "lcsc": "C25804",
+        "mpn": "0603WAF1002T5E",
+        "manufacturer": "UNI-ROYAL(Uniroyal Elec)"
+      },
+      "R6": {
+        "value": "10k",
+        "footprint": "Resistor_SMD:R_0603_1608Metric",
+        "symbol": "Device:R",
+        "lcsc": "C25804",
+        "mpn": "0603WAF1002T5E",
+        "manufacturer": "UNI-ROYAL(Uniroyal Elec)"
+      },
+      "R7": {
+        "value": "10k",
+        "footprint": "Resistor_SMD:R_0603_1608Metric",
+        "symbol": "Device:R",
+        "lcsc": "C25804",
+        "mpn": "0603WAF1002T5E",
+        "manufacturer": "UNI-ROYAL(Uniroyal Elec)"
+      },
+      "R8": {
+        "value": "10k",
+        "footprint": "Resistor_SMD:R_0603_1608Metric",
+        "symbol": "Device:R",
+        "lcsc": "C25804",
+        "mpn": "0603WAF1002T5E",
+        "manufacturer": "UNI-ROYAL(Uniroyal Elec)"
+      },
+      "R9": {
+        "value": "1k",
+        "footprint": "Resistor_SMD:R_0603_1608Metric",
+        "symbol": "Device:R",
+        "lcsc": "C21190",
+        "mpn": "0603WAF1001T5E",
+        "manufacturer": "UNI-ROYAL(Uniroyal Elec)"
+      },
+      "SW1": {
+        "value": "RESET",
+        "footprint": "Button_Switch_SMD:SW_Push_1P1T_XKB_TS-1187A",
+        "symbol": "Switch:SW_Push",
+        "lcsc": "C318884",
+        "mpn": "TS-1187A-B-A-B",
+        "manufacturer": "XKB Connection"
+      },
+      "SW2": {
+        "value": "BOOT",
+        "footprint": "Button_Switch_SMD:SW_Push_1P1T_XKB_TS-1187A",
+        "symbol": "Switch:SW_Push",
+        "lcsc": "C318884",
+        "mpn": "TS-1187A-B-A-B",
+        "manufacturer": "XKB Connection"
+      },
+      "TP1": {
+        "value": "RXD",
+        "footprint": "TestPoint:TestPoint_Pad_D1.5mm",
+        "symbol": "Connector:TestPoint"
+      },
+      "TP2": {
+        "value": "TXD",
+        "footprint": "TestPoint:TestPoint_Pad_D1.5mm",
+        "symbol": "Connector:TestPoint"
+      },
+      "TP3": {
+        "value": "GND",
+        "footprint": "TestPoint:TestPoint_Pad_D1.5mm",
+        "symbol": "Connector:TestPoint"
+      },
+      "U1": {
+        "value": "AP2112K-3.3",
+        "footprint": "Package_TO_SOT_SMD:SOT-23-5",
+        "symbol": "Regulator_Linear:AP2112K-3.3",
+        "lcsc": "C51118",
+        "mpn": "AP2112K-3.3TRG1",
+        "manufacturer": "Diodes Incorporated"
+      },
+      "U2": {
+        "value": "ESP32-C3-WROOM-02",
+        "footprint": "RF_Module:ESP32-C3-WROOM-02",
+        "symbol": "RF_Module:ESP32-C3-WROOM-02",
+        "lcsc": "C2934560",
+        "mpn": "ESP32-C3-WROOM-02-N4",
+        "manufacturer": "Espressif Systems"
+      },
+      "U3": {
+        "value": "SHT40",
+        "footprint": "Sensor_Humidity:Sensirion_DFN-4_1.5x1.5mm_P0.8mm_SHT4x_NoCentralPad",
+        "symbol": "Sensor_Humidity:SHT4x",
+        "lcsc": "C2909890",
+        "mpn": "SHT40-AD1B-R2",
+        "manufacturer": "Sensirion"
+      }
+    },
+    "nets": {
+      "+3V3": [
+        "C2.1",
+        "C3.1",
+        "C4.1",
+        "C6.1",
+        "R3.1",
+        "R4.1",
+        "R5.1",
+        "R6.1",
+        "R7.1",
+        "R8.1",
+        "U1.5",
+        "U2.1",
+        "U3.3"
+      ],
+      "/BOOT": [
+        "R6.2",
+        "SW2.1",
+        "U2.8"
+      ],
+      "/CC1": [
+        "J1.A5",
+        "R1.1"
+      ],
+      "/CC2": [
+        "J1.B5",
+        "R2.1"
+      ],
+      "/EN": [
+        "C5.1",
+        "R3.2",
+        "SW1.1",
+        "U2.2"
+      ],
+      "/IO2": [
+        "R4.2",
+        "U2.16"
+      ],
+      "/IO8": [
+        "R5.2",
+        "U2.7"
+      ],
+      "/LED_A": [
+        "D2.2",
+        "R9.2"
+      ],
+      "/RXD": [
+        "TP1.1",
+        "U2.11"
+      ],
+      "/SCL": [
+        "R8.2",
+        "U2.3",
+        "U3.2"
+      ],
+      "/SDA": [
+        "R7.2",
+        "U2.4",
+        "U3.1"
+      ],
+      "/STATUS": [
+        "R9.1",
+        "U2.10"
+      ],
+      "/TXD": [
+        "TP2.1",
+        "U2.12"
+      ],
+      "/VBUS": [
+        "C1.1",
+        "D1.1",
+        "J1.A9",
+        "J1.B9",
+        "U1.1",
+        "U1.3"
+      ],
+      "GND": [
+        "C1.2",
+        "C2.2",
+        "C3.2",
+        "C4.2",
+        "C5.2",
+        "C6.2",
+        "D1.2",
+        "D2.1",
+        "J1.A12",
+        "J1.B12",
+        "J1.SH",
+        "R1.2",
+        "R2.2",
+        "SW1.2",
+        "SW2.2",
+        "TP3.1",
+        "U1.2",
+        "U2.19",
+        "U2.9",
+        "U3.4"
+      ],
+      "unconnected-(U1-NC-Pad4)": [
+        "U1.4"
+      ],
+      "unconnected-(U2-IO0-Pad18)": [
+        "U2.18"
+      ],
+      "unconnected-(U2-IO1-Pad17)": [
+        "U2.17"
+      ],
+      "unconnected-(U2-IO3-Pad15)": [
+        "U2.15"
+      ],
+      "unconnected-(U2-IO6-Pad5)": [
+        "U2.5"
+      ],
+      "unconnected-(U2-IO7-Pad6)": [
+        "U2.6"
+      ],
+      "unconnected-(U2-IO18-Pad13)": [
+        "U2.13"
+      ],
+      "unconnected-(U2-IO19-Pad14)": [
+        "U2.14"
+      ]
+    }
+  },
+  "board": {
+    "sha256": "cff49a29c5e89f07ff40b4eb9d1e41290355dfd49502deaa2b2b72a9bfad38f5",
+    "mechanical": null,
+    "footprints": {
+      "J1": {
+        "footprint": "Connector_USB:USB_C_Receptacle_GCT_USB4135-GF-A_6P_TopMnt_Horizontal",
+        "value": "USB4135",
+        "at": [
+          0,
+          0
+        ],
+        "layer": "F.Cu"
+      },
+      "R6": {
+        "footprint": "Resistor_SMD:R_0603_1608Metric",
+        "value": "10k",
+        "at": [
+          0,
+          0
+        ],
+        "layer": "F.Cu"
+      },
+      "C4": {
+        "footprint": "Capacitor_SMD:C_0603_1608Metric",
+        "value": "100n",
+        "at": [
+          0,
+          0
+        ],
+        "layer": "F.Cu"
+      },
+      "R2": {
+        "footprint": "Resistor_SMD:R_0603_1608Metric",
+        "value": "5.1k",
+        "at": [
+          0,
+          0
+        ],
+        "layer": "F.Cu"
+      },
+      "TP3": {
+        "footprint": "TestPoint:TestPoint_Pad_D1.5mm",
+        "value": "GND",
+        "at": [
+          0,
+          0
+        ],
+        "layer": "F.Cu"
+      },
+      "R7": {
+        "footprint": "Resistor_SMD:R_0603_1608Metric",
+        "value": "10k",
+        "at": [
+          0,
+          0
+        ],
+        "layer": "F.Cu"
+      },
+      "D2": {
+        "footprint": "LED_SMD:LED_0603_1608Metric",
+        "value": "RED",
+        "at": [
+          0,
+          0
+        ],
+        "layer": "F.Cu"
+      },
+      "C6": {
+        "footprint": "Capacitor_SMD:C_0603_1608Metric",
+        "value": "100n",
+        "at": [
+          0,
+          0
+        ],
+        "layer": "F.Cu"
+      },
+      "R1": {
+        "footprint": "Resistor_SMD:R_0603_1608Metric",
+        "value": "5.1k",
+        "at": [
+          0,
+          0
+        ],
+        "layer": "F.Cu"
+      },
+      "C3": {
+        "footprint": "Capacitor_SMD:C_0603_1608Metric",
+        "value": "10u",
+        "at": [
+          0,
+          0
+        ],
+        "layer": "F.Cu"
+      },
+      "R9": {
+        "footprint": "Resistor_SMD:R_0603_1608Metric",
+        "value": "1k",
+        "at": [
+          0,
+          0
+        ],
+        "layer": "F.Cu"
+      },
+      "SW2": {
+        "footprint": "Button_Switch_SMD:SW_Push_1P1T_XKB_TS-1187A",
+        "value": "BOOT",
+        "at": [
+          0,
+          0
+        ],
+        "layer": "F.Cu"
+      },
+      "U2": {
+        "footprint": "RF_Module:ESP32-C3-WROOM-02",
+        "value": "ESP32-C3-WROOM-02",
+        "at": [
+          0,
+          0
+        ],
+        "layer": "F.Cu"
+      },
+      "R4": {
+        "footprint": "Resistor_SMD:R_0603_1608Metric",
+        "value": "10k",
+        "at": [
+          0,
+          0
+        ],
+        "layer": "F.Cu"
+      },
+      "U3": {
+        "footprint": "Sensor_Humidity:Sensirion_DFN-4_1.5x1.5mm_P0.8mm_SHT4x_NoCentralPad",
+        "value": "SHT40",
+        "at": [
+          0,
+          0
+        ],
+        "layer": "F.Cu"
+      },
+      "R3": {
+        "footprint": "Resistor_SMD:R_0603_1608Metric",
+        "value": "10k",
+        "at": [
+          0,
+          0
+        ],
+        "layer": "F.Cu"
+      },
+      "TP1": {
+        "footprint": "TestPoint:TestPoint_Pad_D1.5mm",
+        "value": "RXD",
+        "at": [
+          0,
+          0
+        ],
+        "layer": "F.Cu"
+      },
+      "R5": {
+        "footprint": "Resistor_SMD:R_0603_1608Metric",
+        "value": "10k",
+        "at": [
+          0,
+          0
+        ],
+        "layer": "F.Cu"
+      },
+      "TP2": {
+        "footprint": "TestPoint:TestPoint_Pad_D1.5mm",
+        "value": "TXD",
+        "at": [
+          0,
+          0
+        ],
+        "layer": "F.Cu"
+      },
+      "D1": {
+        "footprint": "Diode_SMD:D_SOD-523",
+        "value": "ESD5Z5.0",
+        "at": [
+          0,
+          0
+        ],
+        "layer": "F.Cu"
+      },
+      "C1": {
+        "footprint": "Capacitor_SMD:C_0603_1608Metric",
+        "value": "1u",
+        "at": [
+          0,
+          0
+        ],
+        "layer": "F.Cu"
+      },
+      "C2": {
+        "footprint": "Capacitor_SMD:C_0603_1608Metric",
+        "value": "10u",
+        "at": [
+          0,
+          0
+        ],
+        "layer": "F.Cu"
+      },
+      "SW1": {
+        "footprint": "Button_Switch_SMD:SW_Push_1P1T_XKB_TS-1187A",
+        "value": "RESET",
+        "at": [
+          0,
+          0
+        ],
+        "layer": "F.Cu"
+      },
+      "U1": {
+        "footprint": "Package_TO_SOT_SMD:SOT-23-5",
+        "value": "AP2112K-3.3",
+        "at": [
+          0,
+          0
+        ],
+        "layer": "F.Cu"
+      },
+      "C5": {
+        "footprint": "Capacitor_SMD:C_0603_1608Metric",
+        "value": "1u",
+        "at": [
+          0,
+          0
+        ],
+        "layer": "F.Cu"
+      },
+      "R8": {
+        "footprint": "Resistor_SMD:R_0603_1608Metric",
+        "value": "10k",
+        "at": [
+          0,
+          0
+        ],
+        "layer": "F.Cu"
+      }
+    },
+    "pads": {
+      "J1.A5": "/CC1",
+      "J1.A9": "/VBUS",
+      "J1.A12": "GND",
+      "J1.B5": "/CC2",
+      "J1.B9": "/VBUS",
+      "J1.B12": "GND",
+      "J1.SH": "GND",
+      "R6.1": "+3V3",
+      "R6.2": "/BOOT",
+      "C4.1": "+3V3",
+      "C4.2": "GND",
+      "R2.1": "/CC2",
+      "R2.2": "GND",
+      "TP3.1": "GND",
+      "R7.1": "+3V3",
+      "R7.2": "/SDA",
+      "D2.1": "GND",
+      "D2.2": "/LED_A",
+      "C6.1": "+3V3",
+      "C6.2": "GND",
+      "R1.1": "/CC1",
+      "R1.2": "GND",
+      "C3.1": "+3V3",
+      "C3.2": "GND",
+      "R9.1": "/STATUS",
+      "R9.2": "/LED_A",
+      "SW2.1": "/BOOT",
+      "SW2.2": "GND",
+      "U2.1": "+3V3",
+      "U2.2": "/EN",
+      "U2.3": "/SCL",
+      "U2.4": "/SDA",
+      "U2.5": "unconnected-(U2-IO6-Pad5)",
+      "U2.6": "unconnected-(U2-IO7-Pad6)",
+      "U2.7": "/IO8",
+      "U2.8": "/BOOT",
+      "U2.9": "GND",
+      "U2.10": "/STATUS",
+      "U2.11": "/RXD",
+      "U2.12": "/TXD",
+      "U2.13": "unconnected-(U2-IO18-Pad13)",
+      "U2.14": "unconnected-(U2-IO19-Pad14)",
+      "U2.15": "unconnected-(U2-IO3-Pad15)",
+      "U2.16": "/IO2",
+      "U2.17": "unconnected-(U2-IO1-Pad17)",
+      "U2.18": "unconnected-(U2-IO0-Pad18)",
+      "U2.19": "GND",
+      "R4.1": "+3V3",
+      "R4.2": "/IO2",
+      "U3.1": "/SDA",
+      "U3.2": "/SCL",
+      "U3.3": "+3V3",
+      "U3.4": "GND",
+      "R3.1": "+3V3",
+      "R3.2": "/EN",
+      "TP1.1": "/RXD",
+      "R5.1": "+3V3",
+      "R5.2": "/IO8",
+      "TP2.1": "/TXD",
+      "D1.1": "/VBUS",
+      "D1.2": "GND",
+      "C1.1": "/VBUS",
+      "C1.2": "GND",
+      "C2.1": "+3V3",
+      "C2.2": "GND",
+      "SW1.1": "/EN",
+      "SW1.2": "GND",
+      "U1.1": "/VBUS",
+      "U1.2": "GND",
+      "U1.3": "/VBUS",
+      "U1.4": "unconnected-(U1-NC-Pad4)",
+      "U1.5": "+3V3",
+      "C5.1": "/EN",
+      "C5.2": "GND",
+      "R8.1": "+3V3",
+      "R8.2": "/SCL"
+    },
+    "via_count": {},
+    "vias": [],
+    "tracks": [],
+    "zones": []
+  }
+}

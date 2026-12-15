@@ -1,0 +1,29 @@
+{
+  "project": "Fabloom Climate C3 Review",
+  "schematic": {
+    "4ecfd1c45608b23d": {
+      "text": "电源去耦与启动配置",
+      "before": [
+        75.0,
+        490.0
+      ],
+      "after": [
+        70.0,
+        490.0
+      ]
+    }
+  },
+  "silk": {
+    "d9788f021c264056": {
+      "text": "FABLOOM C3 v0.2",
+      "before": [
+        1142.8646,
+        64.2126
+      ],
+      "after": [
+        1147.8646,
+        64.2126
+      ]
+    }
+  }
+}

@@ -1,0 +1,23 @@
+{
+  "erc": {
+    "check": "erc",
+    "version": "10.0.8",
+    "errors": 0,
+    "warnings": 0,
+    "issues": [],
+    "status": "pass"
+  },
+  "drc": {
+    "check": "drc",
+    "version": "10.0.8",
+    "errors": 0,
+    "warnings": 0,
+    "issues": [],
+    "status": "pass"
+  },
+  "files": {
+    "hardware/climate.kicad_pcb": "de29a976357e5bb3137210c09415563139fd3f2d88154beac6028bd584fde248",
+    "hardware/climate.kicad_pro": "37c68af9f2702dd96e3feed46a49d08132c0620b6a0215b0bc4306285050a6a4",
+    "hardware/climate.kicad_sch": "93c6e0c353070b88498b7dfbb862113bc967875d59d0c88de4629928d9704bc7"
+  }
+}

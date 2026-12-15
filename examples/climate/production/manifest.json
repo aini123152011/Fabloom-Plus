@@ -1,0 +1,220 @@
+{
+  "hardware": {
+    "hardware/climate.kicad_pcb": "41c3f0c02dd83b41a0fd556f1f577db834086e340c70e8b326e761668261ce85",
+    "hardware/climate.kicad_pro": "37c68af9f2702dd96e3feed46a49d08132c0620b6a0215b0bc4306285050a6a4",
+    "hardware/climate.kicad_sch": "93c6e0c353070b88498b7dfbb862113bc967875d59d0c88de4629928d9704bc7"
+  },
+  "sourcing_sha256": "27474f8d765527093c845fa04fd30e64b798b1a509980a9017e8fee353cacccc",
+  "contracts": {
+    "contracts/mechanical.json": "c5359a0cecd749adec10241d54f4d153645b6c0dc71a4965ac6f0008d2748791",
+    "contracts/pinmap.json": "c55e460bccb5711b486212e4f6560b6d77e7542c5a89d896e489f602c6735368",
+    "contracts/protocol.md": "23c3926b9bf212eaf557010e352c484d79f26db03bd38f81590de2b9a77565d0"
+  },
+  "files": {
+    "bom.csv": "a94b9b2f79ac5f8ca91c72436c6c47b7909536747215f599752ec8c8917f4d47",
+    "cpl.csv": "65678172d973fa37d375b0d9bbc53f433efb30e188542671af80564a463e2cd8",
+    "gerber.zip": "1a0d80762436a4d22d974f3695f216881cdd3076cce3d2adb9f89ce94971187b"
+  },
+  "assembly_count": 23,
+  "cost": {
+    "status": "missing",
+    "quantity": 5,
+    "currency": "USD",
+    "captured": "2026-12-14T21:02:16+08:00",
+    "assumptions": "JLCPCB MCP 的 LCSC 目录参考价，单价按一档平推。按单件起订、整件采购估算，扩展料上料费待询，未计损耗、板费、税运及贴装。",
+    "known_materials": "29.5410",
+    "known_setup": "0",
+    "known_per_board": "5.9082",
+    "per_board": null,
+    "issues": [],
+    "missing": [
+      "C5438410 上料费",
+      "C82044 上料费",
+      "C51118 上料费",
+      "C2909890 上料费",
+      "C2934560 上料费"
+    ],
+    "lines": [
+      {
+        "code": "C5438410",
+        "mpn": "USB4135-GF-A",
+        "refs": [
+          "J1"
+        ],
+        "required": 5,
+        "buy": 5,
+        "shortage": 0,
+        "unit": "0.9117",
+        "setup": null,
+        "materials": "4.5585"
+      },
+      {
+        "code": "C23186",
+        "mpn": "0603WAF5101T5E",
+        "refs": [
+          "R1",
+          "R2"
+        ],
+        "required": 10,
+        "buy": 10,
+        "shortage": 0,
+        "unit": "0.0015",
+        "setup": "0",
+        "materials": "0.0150"
+      },
+      {
+        "code": "C82044",
+        "mpn": "ESD5Z5.0T1G",
+        "refs": [
+          "D1"
+        ],
+        "required": 5,
+        "buy": 5,
+        "shortage": 0,
+        "unit": "0.0332",
+        "setup": null,
+        "materials": "0.1660"
+      },
+      {
+        "code": "C15849",
+        "mpn": "CL10A105KB8NNNC",
+        "refs": [
+          "C1",
+          "C5"
+        ],
+        "required": 10,
+        "buy": 10,
+        "shortage": 0,
+        "unit": "0.0087",
+        "setup": "0",
+        "materials": "0.0870"
+      },
+      {
+        "code": "C51118",
+        "mpn": "AP2112K-3.3TRG1",
+        "refs": [
+          "U1"
+        ],
+        "required": 5,
+        "buy": 5,
+        "shortage": 0,
+        "unit": "0.1664",
+        "setup": null,
+        "materials": "0.8320"
+      },
+      {
+        "code": "C19702",
+        "mpn": "CL10A106KP8NNNC",
+        "refs": [
+          "C2",
+          "C3"
+        ],
+        "required": 10,
+        "buy": 10,
+        "shortage": 0,
+        "unit": "0.0099",
+        "setup": "0",
+        "materials": "0.0990"
+      },
+      {
+        "code": "C2909890",
+        "mpn": "SHT40-AD1B-R2",
+        "refs": [
+          "U3"
+        ],
+        "required": 5,
+        "buy": 5,
+        "shortage": 0,
+        "unit": "1.6519",
+        "setup": null,
+        "materials": "8.2595"
+      },
+      {
+        "code": "C25804",
+        "mpn": "0603WAF1002T5E",
+        "refs": [
+          "R7",
+          "R8",
+          "R4",
+          "R5",
+          "R3",
+          "R6"
+        ],
+        "required": 30,
+        "buy": 30,
+        "shortage": 0,
+        "unit": "0.0017",
+        "setup": "0",
+        "materials": "0.0510"
+      },
+      {
+        "code": "C14663",
+        "mpn": "CC0603KRX7R9BB104",
+        "refs": [
+          "C6",
+          "C4"
+        ],
+        "required": 10,
+        "buy": 10,
+        "shortage": 0,
+        "unit": "0.0051",
+        "setup": "0",
+        "materials": "0.0510"
+      },
+      {
+        "code": "C2934560",
+        "mpn": "ESP32-C3-WROOM-02-N4",
+        "refs": [
+          "U2"
+        ],
+        "required": 5,
+        "buy": 5,
+        "shortage": 0,
+        "unit": "3.0358",
+        "setup": null,
+        "materials": "15.1790"
+      },
+      {
+        "code": "C318884",
+        "mpn": "TS-1187A-B-A-B",
+        "refs": [
+          "SW1",
+          "SW2"
+        ],
+        "required": 10,
+        "buy": 10,
+        "shortage": 0,
+        "unit": "0.0197",
+        "setup": "0",
+        "materials": "0.1970"
+      },
+      {
+        "code": "C21190",
+        "mpn": "0603WAF1001T5E",
+        "refs": [
+          "R9"
+        ],
+        "required": 5,
+        "buy": 5,
+        "shortage": 0,
+        "unit": "0.0015",
+        "setup": "0",
+        "materials": "0.0075"
+      },
+      {
+        "code": "C2286",
+        "mpn": "KT-0603R",
+        "refs": [
+          "D2"
+        ],
+        "required": 5,
+        "buy": 5,
+        "shortage": 0,
+        "unit": "0.0077",
+        "setup": "0",
+        "materials": "0.0385"
+      }
+    ]
+  },
+  "review": "复核供应商贴片方向、手册、热孔工艺和实物装配。"
+}

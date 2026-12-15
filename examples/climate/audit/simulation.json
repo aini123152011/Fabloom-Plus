@@ -1,0 +1,14 @@
+{
+  "status": "pass",
+  "measurements": {
+    "rise_s": 7.05655e-07,
+    "slow_s": 8.55769e-07,
+    "pulse_w": 0.85,
+    "en_s": 0.0138634,
+    "led_a": 0.0015,
+    "ldo_w": 0.17
+  },
+  "issues": [],
+  "model_sha256": "84f7c8be1cac593c8bcc5cd539db4976af998e3f5cadaa63747a679446b5f7bc",
+  "limits_sha256": "02a16fe95820bdd076785c0fa660a87f861ab36217faea2c2be25346c9e7425b"
+}

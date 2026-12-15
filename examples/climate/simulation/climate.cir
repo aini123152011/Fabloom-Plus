@@ -1,0 +1,35 @@
+Fabloom Climate C3 - 供电、EN、状态灯及 I2C 的一阶边界模型
+* 以理想稳压轨隔离 LDO 环路，另算最高持续输入下的线性耗散。
+Vbus in 0 5
+Vreg rail 0 PULSE(0 3.3 0 1u 1u 100m 200m)
+Ren rail en 10k
+Cen en 0 1u
+Rled rail anode 1k
+Vled anode 0 1.8
+Rpull rail sda 10k
+Cbus sda 0 80p
+* 总线已由器件拉低，释放后由 1% 上偏的电阻向 100 pF 负载充电。
+Vlogic logic 0 3.3
+Rslow logic worst 10.1k
+Cslow worst 0 100p
+Vgate gate 0 PULSE(3.3 0 2u 1n 1n 80m 100m)
+Sdrive worst 0 gate 0 driver
+.model driver SW(Ron=1 Roff=1e12 Vt=1.65 Vh=0.1)
+* 仅计算负载变化所致的瞬时耗散，稳压环路、静态电流和热惯性留待实测。
+* 整机预算已含指示灯和控制支路，在独立测量轨上叠加 100 mA 基线与 400 mA 脉冲。
+Vbudget load 0 3.3
+Iburst load 0 PULSE(0 0.4 20m 1u 1u 2m 100m)
+Rload load 0 33
+.control
+tran 20n 10u
+meas tran rise_s TRIG v(sda) VAL=0.99 RISE=1 TARG v(sda) VAL=2.31 RISE=1
+meas tran slow_s TRIG v(worst) VAL=0.99 RISE=1 TARG v(worst) VAL=2.31 RISE=1
+tran 10u 50m
+meas tran en_s WHEN v(en)=2.475 RISE=1
+meas tran led_a FIND i(Vled) AT=40m
+let heat=(v(in)-v(load))*(-i(Vbudget))
+meas tran ldo_w FIND heat AT=40m
+meas tran pulse_w FIND heat AT=21m
+quit
+.endc
+.end

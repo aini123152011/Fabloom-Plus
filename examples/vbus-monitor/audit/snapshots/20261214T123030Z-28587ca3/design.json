@@ -1,0 +1,134 @@
+{
+  "product": "vbus-monitor",
+  "files": {
+    "hardware/vbus-monitor.kicad_pcb": "6af8e7843c8a51c3341c1d962bcaaccb8f57a28e9667ed69893b56ec13469eb6",
+    "hardware/vbus-monitor.kicad_pro": "075e12ed6c7d83d65d1a205297e3abc14f1376156ad75f16bf3e30168936c22b",
+    "hardware/vbus-monitor.kicad_sch": "9785be68ce7e989c4c8704a96cfdccf2732fe09cef23b798ba052378be7dc15a"
+  },
+  "schematic": {
+    "sha256": "9785be68ce7e989c4c8704a96cfdccf2732fe09cef23b798ba052378be7dc15a",
+    "components": {
+      "C1": {
+        "value": "100n",
+        "footprint": "Capacitor_SMD:C_0603_1608Metric",
+        "symbol": "Device:C"
+      },
+      "R1": {
+        "value": "10k",
+        "footprint": "Resistor_SMD:R_0603_1608Metric",
+        "symbol": "Device:R"
+      },
+      "R2": {
+        "value": "10k",
+        "footprint": "Resistor_SMD:R_0603_1608Metric",
+        "symbol": "Device:R"
+      },
+      "TP1": {
+        "value": "USB 5V",
+        "footprint": "TestPoint:TestPoint_Pad_D1.5mm",
+        "symbol": "Connector:TestPoint"
+      },
+      "TP2": {
+        "value": "ADC",
+        "footprint": "TestPoint:TestPoint_Pad_D1.5mm",
+        "symbol": "Connector:TestPoint"
+      },
+      "TP3": {
+        "value": "Return",
+        "footprint": "TestPoint:TestPoint_Pad_D1.5mm",
+        "symbol": "Connector:TestPoint"
+      }
+    },
+    "nets": {
+      "/VBUS": [
+        "R1.1",
+        "TP1.1"
+      ],
+      "/VBUS_ADC": [
+        "C1.1",
+        "R1.2",
+        "R2.1",
+        "TP2.1"
+      ],
+      "GND": [
+        "C1.2",
+        "R2.2",
+        "TP3.1"
+      ]
+    }
+  },
+  "board": {
+    "sha256": "6af8e7843c8a51c3341c1d962bcaaccb8f57a28e9667ed69893b56ec13469eb6",
+    "footprints": {
+      "R1": {
+        "footprint": "Resistor_SMD:R_0603_1608Metric",
+        "value": "10k",
+        "at": [
+          0,
+          0
+        ],
+        "layer": "F.Cu"
+      },
+      "TP2": {
+        "footprint": "TestPoint:TestPoint_Pad_D1.5mm",
+        "value": "ADC",
+        "at": [
+          0,
+          0
+        ],
+        "layer": "F.Cu"
+      },
+      "R2": {
+        "footprint": "Resistor_SMD:R_0603_1608Metric",
+        "value": "10k",
+        "at": [
+          0,
+          0
+        ],
+        "layer": "F.Cu"
+      },
+      "C1": {
+        "footprint": "Capacitor_SMD:C_0603_1608Metric",
+        "value": "100n",
+        "at": [
+          0,
+          0
+        ],
+        "layer": "F.Cu"
+      },
+      "TP1": {
+        "footprint": "TestPoint:TestPoint_Pad_D1.5mm",
+        "value": "USB 5V",
+        "at": [
+          0,
+          0
+        ],
+        "layer": "F.Cu"
+      },
+      "TP3": {
+        "footprint": "TestPoint:TestPoint_Pad_D1.5mm",
+        "value": "Return",
+        "at": [
+          0,
+          0
+        ],
+        "layer": "F.Cu"
+      }
+    },
+    "pads": {
+      "R1.1": "/VBUS",
+      "R1.2": "/VBUS_ADC",
+      "TP2.1": "/VBUS_ADC",
+      "R2.1": "/VBUS_ADC",
+      "R2.2": "GND",
+      "C1.1": "/VBUS_ADC",
+      "C1.2": "GND",
+      "TP1.1": "/VBUS",
+      "TP3.1": "GND"
+    },
+    "via_count": {},
+    "vias": [],
+    "tracks": [],
+    "zones": []
+  }
+}

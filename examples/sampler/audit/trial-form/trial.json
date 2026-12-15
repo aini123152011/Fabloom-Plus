@@ -1,0 +1,20 @@
+{
+  "revision": "adb7692880d21dccc2d4aaf7bd2a4e1d7fd97d10dbea72669485a2878925e88f",
+  "lot": "",
+  "sample": "",
+  "operator": "",
+  "measured_at": null,
+  "conditions": "",
+  "values": {
+    "assembly": null,
+    "power": null,
+    "vdda": null,
+    "current_ma": null,
+    "a0": null,
+    "a1": null,
+    "uart": null
+  },
+  "evidence": [],
+  "review": "",
+  "approved": false
+}

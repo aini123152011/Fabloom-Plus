@@ -1,0 +1,17 @@
+Fabloom 双路指示灯独立激励及限流边界
+Va a 0 pulse(0 3.3 1m 1u 1u 2m 10m)
+Vb b 0 pulse(0 3.3 4m 1u 1u 2m 10m)
+Ra a ka 1k
+Rb b kb 1k
+* 固定正向压降模型，信号低于阈值时支路截止。
+Ba ka 0 I=max(0,(v(ka)-1.8)/1)
+Bb kb 0 I=max(0,(v(kb)-1.8)/1)
+.control
+tran 10u 7m
+meas tran a_on find i(Va) at=2m
+meas tran a_off find i(Va) at=5m
+meas tran b_on find i(Vb) at=5m
+meas tran b_off find i(Vb) at=2m
+quit
+.endc
+.end

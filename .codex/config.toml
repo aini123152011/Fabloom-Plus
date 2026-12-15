@@ -1,0 +1,5 @@
+# 由 Codex 在可信工作区中按项目发现，使用本项目锁定的依赖。
+[mcp_servers.fabloom]
+command = "uv"
+args = ["run", "--locked", "fabloom-mcp"]
+startup_timeout_sec = 30

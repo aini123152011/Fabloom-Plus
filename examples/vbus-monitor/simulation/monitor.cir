@@ -1,0 +1,22 @@
+* VBUS 监测支路，采用标称阻容和高阻采样端。
+V1 vbus 0 DC 5 AC 1
+R1 vbus adc 10k
+R2 adc 0 10k
+C1 adc 0 100n
+.control
+* 扫描端点向外延伸一步，避免浮点步进误差使上界采样越界。
+dc V1 4.745 5.255 0.005
+meas dc adc_low FIND v(adc) AT=4.75
+meas dc adc_nominal FIND v(adc) AT=5
+meas dc adc_high FIND v(adc) AT=5.25
+let input_current = -i(V1)
+let resistor_power = (v(vbus) - v(adc)) * input_current
+meas dc max_current FIND input_current AT=5.25
+meas dc max_r1_power FIND resistor_power AT=5.25
+ac dec 300 1 100000
+let gain = mag(v(adc))
+* 分压器的直流增益为 0.5，半功率点对应 0.5 / sqrt(2)。
+meas ac cutoff_hz WHEN gain=0.35355339059 FALL=1
+quit
+.endc
+.end

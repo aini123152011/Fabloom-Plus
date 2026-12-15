@@ -1,0 +1,86 @@
+{
+  "8ae6049bb509f460": {
+    "bold": null,
+    "color": null,
+    "content": "FABLOOM   /   CLIMATE C3      温湿度采集板",
+    "fontName": null,
+    "fontSize": 12,
+    "italic": null,
+    "primitiveId": "8ae6049bb509f460",
+    "rotation": 0,
+    "x": 70,
+    "y": 770
+  },
+  "9e05770d01746469": {
+    "bold": null,
+    "color": null,
+    "content": "USB-C   4.75 - 5.00 V     500 mA 峰值    /    AP2112K   3.3 V    100 mA 平均",
+    "fontName": null,
+    "fontSize": 12,
+    "italic": null,
+    "primitiveId": "9e05770d01746469",
+    "rotation": 0,
+    "x": 70,
+    "y": 740
+  },
+  "6c421b5244c09df3": {
+    "bold": null,
+    "color": null,
+    "content": "SHT40   /   0x44   /   100 kHz",
+    "fontName": null,
+    "fontSize": 12,
+    "italic": null,
+    "primitiveId": "6c421b5244c09df3",
+    "rotation": 0,
+    "x": 870,
+    "y": 740
+  },
+  "8200991003648053": {
+    "bold": null,
+    "color": null,
+    "content": "ESP32-C3-WROOM-02    天线全层禁铜",
+    "fontName": null,
+    "fontSize": 12,
+    "italic": null,
+    "primitiveId": "8200991003648053",
+    "rotation": 0,
+    "x": 400,
+    "y": 465
+  },
+  "6e05f62b9b09fe5e": {
+    "bold": null,
+    "color": null,
+    "content": "RESET    /    BOOT",
+    "fontName": null,
+    "fontSize": 12,
+    "italic": null,
+    "primitiveId": "6e05f62b9b09fe5e",
+    "rotation": 0,
+    "x": 740,
+    "y": 465
+  },
+  "d7f02a70b6aa3c07": {
+    "bold": null,
+    "color": null,
+    "content": "GPIO10    高电平点亮",
+    "fontName": null,
+    "fontSize": 12,
+    "italic": null,
+    "primitiveId": "d7f02a70b6aa3c07",
+    "rotation": 0,
+    "x": 745,
+    "y": 305
+  },
+  "4ecfd1c45608b23d": {
+    "bold": null,
+    "color": null,
+    "content": "电源去耦与启动配置",
+    "fontName": null,
+    "fontSize": 12,
+    "italic": null,
+    "primitiveId": "4ecfd1c45608b23d",
+    "rotation": 0,
+    "x": 75,
+    "y": 490
+  }
+}

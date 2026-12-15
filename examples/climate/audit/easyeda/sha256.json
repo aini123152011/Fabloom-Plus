@@ -1,0 +1,15 @@
+{
+  "easyeda/page.json": "b380a9f6c0384218293407b9389f5c48fbd547131ef8f8fdfe28747e61464d3f",
+  "easyeda/climate.epro2": "c4072659a9803f15c84eb30fdf8017dc3d59423d0071a00a5d07872ac0496632",
+  "audit/easyeda/bridge.json": "58d83ccc6cb3b9884ee11d13a8578205010159b9ffeb12122cf352aa9ccf78e1",
+  "audit/easyeda/schematic.png": "bcd3b065b31890d151d0e1163529f33582f2a07491a176a832e609b88601001c",
+  "audit/easyeda/front.png": "8b97ca25085d931451b04ef8a8657aaaf070c59ea5c1df84edf14b253c6e4893",
+  "audit/easyeda/back.png": "c5c9f7edd30bd8e2aa6d6260e6512f9c0f4cb85de6212679a40a5fb667190985",
+  "audit/easyeda/layers.zip": "800e69a9da9520a8a3c9e40f6f0e1f997ff267be39944c76fc98aa26beed094c",
+  "audit/easyeda/checks.json": "2473f6944a8fc1e6a6c76cdffd9842b891e76293e060c00cdd639c9d25305692",
+  "audit/easyeda/stencil.json": "ec7f70e4cccba7d0c0d54a94c9fd9c95fbad36dce50297673a6c12ff0ebd41f6",
+  "datasheets/C2909890.pdf": "8db4a43f17149b76811cfb504caaeca4ef844ddc710cb9b45905c51c7ddfe3c2",
+  "datasheets/C2934560.pdf": "622db737a711a75e89185aed850f3854c77d515c32ddf0ba9886653663cfdabe",
+  "datasheets/C51118.pdf": "21598dc13f91a235ab6f49a24aa4235c31f0c487d6068bb733f5f026f42b35b6",
+  "datasheets/C82044.pdf": "394ce3fbfd26d8d67810b33189bd1f3382fbee3e4375e29e69cd529f340a8704"
+}

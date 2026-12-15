@@ -1,0 +1,1 @@
+{"name":"indicator","version":"0.1.0","eda":"kicad","modules":["hardware","simulation"],"pending":["实测两路指示灯电流和低电平熄灭情况"]}

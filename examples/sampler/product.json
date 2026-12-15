@@ -1,0 +1,7 @@
+{
+  "name": "sampler",
+  "version": "0.1.0",
+  "eda": "kicad",
+  "modules": ["hardware", "simulation", "firmware"],
+  "pending": ["打板、装配、SWD 烧录和参考电压下双路实测"]
+}

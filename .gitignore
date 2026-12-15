@@ -1,0 +1,16 @@
+.venv/
+__pycache__/
+.mypy_cache/
+.ruff_cache/
+.pytest_cache/
+dist/
+*.kicad_prl
+*.lck
+*-backups/
+~*.tmp
+.work/
+.easyeda/
+wifi.json
+.mcp-backups/
+packages/cli/runtime/
+node_modules/

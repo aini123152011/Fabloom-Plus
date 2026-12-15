@@ -1,0 +1,33 @@
+{
+  "paper": "A5",
+  "parts": [
+    {"reference":"TP1", "symbol":"Connector:TestPoint", "value":"USB 5V", "at":[55.88,54.61], "footprint":"TestPoint:TestPoint_Pad_D1.5mm", "fields":{"Reference":[55.88,44.45], "Value":[55.88,46.99]}},
+    {"reference":"R1", "symbol":"Device:R", "value":"10k", "at":[83.82,54.61], "angle":90, "footprint":"Resistor_SMD:R_0603_1608Metric", "fields":{"Reference":[83.82,48.26], "Value":[83.82,50.8]}},
+    {"reference":"R2", "symbol":"Device:R", "value":"10k", "at":[104.14,67.31], "footprint":"Resistor_SMD:R_0603_1608Metric", "fields":{"Reference":[107.95,66.04], "Value":[107.95,68.58]}},
+    {"reference":"C1", "symbol":"Device:C", "value":"100n", "at":[124.46,67.31], "footprint":"Capacitor_SMD:C_0603_1608Metric", "fields":{"Reference":[128.27,66.04], "Value":[128.27,68.58]}},
+    {"reference":"TP2", "symbol":"Connector:TestPoint", "value":"ADC", "at":[152.4,54.61], "footprint":"TestPoint:TestPoint_Pad_D1.5mm", "fields":{"Reference":[152.4,44.45], "Value":[152.4,46.99]}},
+    {"reference":"TP3", "symbol":"Connector:TestPoint", "value":"Return", "at":[76.2,78.74], "footprint":"TestPoint:TestPoint_Pad_D1.5mm", "fields":{"Reference":[76.2,68.58], "Value":[76.2,71.12]}},
+    {"reference":"#FLG01", "symbol":"power:PWR_FLAG", "value":"PWR_FLAG", "at":[91.44,78.74], "fields":{"Value":[91.44,73.66]}},
+    {"reference":"#PWR01", "symbol":"power:GND", "value":"GND", "at":[104.14,83.82], "fields":{"Value":[104.14,88.9]}}
+  ],
+  "wires": [
+    ["TP1.1", [63.5,54.61], "R1.1"],
+    ["R1.2", [104.14,54.61], [124.46,54.61], [132.08,54.61], "TP2.1"],
+    [[104.14,54.61], "R2.1"],
+    [[124.46,54.61], "C1.1"],
+    ["TP3.1", "#FLG01.1", [104.14,78.74], [124.46,78.74], "C1.2"],
+    ["R2.2", [104.14,78.74], "#PWR01.1"]
+  ],
+  "labels": {"VBUS":[63.5,54.61], "VBUS_ADC":[132.08,54.61]},
+  "nets": {
+    "/VBUS":["TP1.1", "R1.1"],
+    "/VBUS_ADC":["R1.2", "R2.1", "C1.1", "TP2.1"],
+    "GND":["TP3.1", "R2.2", "C1.2"]
+  },
+  "notes": [
+    {"text":"USB-C VBUS  /  电压采样与低通滤波", "at":[48.26,26.67], "size":2.54, "bold":true},
+    {"text":"输入 4.75 - 5.25 V    |    支路最大电流 0.266 mA    |    仅限 5 V 供电", "at":[48.26,34.29], "size":1.5},
+    {"text":"高阻采样端    2.50 V @ 5 V    /    标称截止频率 318 Hz", "at":[48.26,95.25], "size":1.5},
+    {"text":"C1 紧靠 ADC 引脚，采样线远离开关节点，保持连续地回流。", "at":[48.26,100.33], "size":1.5}
+  ]
+}

@@ -1,0 +1,17 @@
+{
+  "revision": "8795597b327f7311a23f5db7abde504e38778995dfd3db10349cb9651fb82f7a",
+  "lot": "",
+  "sample": "",
+  "operator": "",
+  "measured_at": null,
+  "conditions": "",
+  "values": {
+    "assembled": null,
+    "a_ma": null,
+    "b_ma": null,
+    "off": null
+  },
+  "evidence": [],
+  "review": "",
+  "approved": false
+}

@@ -1,0 +1,23 @@
+{
+  "status": "pass",
+  "assembly_count": 11,
+  "stencil": {
+    "status": "pass",
+    "counts": {
+      "TP1": 0,
+      "TP2": 0,
+      "TP3": 0,
+      "TP4": 0,
+      "TP5": 0,
+      "TP6": 0,
+      "TP7": 0,
+      "TP8": 0
+    },
+    "issues": []
+  },
+  "issues": [],
+  "missing": [],
+  "manual_review": [
+    "C89040 上料费"
+  ]
+}

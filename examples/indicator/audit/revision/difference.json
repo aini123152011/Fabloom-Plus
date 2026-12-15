@@ -1,0 +1,384 @@
+{
+  "snapshot": "20261214T153202Z-7b6e5604",
+  "changes": {
+    "files.hardware/indicator.kicad_pcb": {
+      "before": "3623cae75a165ba7b8cae6b8363210f1e8a5d0485ff59844bbd2f813fe86aadc",
+      "after": "45335288573ce38cea5dbfd0e7fa4ec6c16a3a9517112590ece2a9eaca1f9d73"
+    },
+    "files.hardware/indicator.kicad_pro": {
+      "before": "8ac02617c29f563be97b5c08faf21a1cec41c7a869a01713bbc1206a3b70c25b",
+      "after": "e2bbc48c630e58017b3b4a9a5e79377c45c6ed04cc50bcd79a4c347a1b183050"
+    },
+    "board.footprints.D1": {
+      "before": {
+        "footprint": "LED_SMD:LED_0603_1608Metric",
+        "value": "RED",
+        "at": [
+          0,
+          0
+        ],
+        "layer": "F.Cu"
+      },
+      "after": {
+        "footprint": "LED_SMD:LED_0603_1608Metric",
+        "value": "RED",
+        "at": [
+          114,
+          75,
+          180
+        ],
+        "layer": "F.Cu",
+        "board_mm": [
+          14,
+          5
+        ]
+      }
+    },
+    "board.footprints.D2": {
+      "before": {
+        "footprint": "LED_SMD:LED_0603_1608Metric",
+        "value": "RED",
+        "at": [
+          0,
+          0
+        ],
+        "layer": "F.Cu"
+      },
+      "after": {
+        "footprint": "LED_SMD:LED_0603_1608Metric",
+        "value": "RED",
+        "at": [
+          114,
+          81,
+          180
+        ],
+        "layer": "F.Cu",
+        "board_mm": [
+          14,
+          11
+        ]
+      }
+    },
+    "board.footprints.R1": {
+      "before": {
+        "footprint": "Resistor_SMD:R_0603_1608Metric",
+        "value": "1k",
+        "at": [
+          0,
+          0
+        ],
+        "layer": "F.Cu"
+      },
+      "after": {
+        "footprint": "Resistor_SMD:R_0603_1608Metric",
+        "value": "1k",
+        "at": [
+          108,
+          75
+        ],
+        "layer": "F.Cu",
+        "board_mm": [
+          8,
+          5
+        ]
+      }
+    },
+    "board.footprints.R2": {
+      "before": {
+        "footprint": "Resistor_SMD:R_0603_1608Metric",
+        "value": "1k",
+        "at": [
+          0,
+          0
+        ],
+        "layer": "F.Cu"
+      },
+      "after": {
+        "footprint": "Resistor_SMD:R_0603_1608Metric",
+        "value": "1k",
+        "at": [
+          108,
+          81
+        ],
+        "layer": "F.Cu",
+        "board_mm": [
+          8,
+          11
+        ]
+      }
+    },
+    "board.footprints.TP1": {
+      "before": {
+        "footprint": "TestPoint:TestPoint_Pad_D1.5mm",
+        "value": "IN A",
+        "at": [
+          0,
+          0
+        ],
+        "layer": "F.Cu"
+      },
+      "after": {
+        "footprint": "TestPoint:TestPoint_Pad_D1.5mm",
+        "value": "IN A",
+        "at": [
+          102.5,
+          75
+        ],
+        "layer": "F.Cu",
+        "board_mm": [
+          2.5,
+          5
+        ]
+      }
+    },
+    "board.footprints.TP2": {
+      "before": {
+        "footprint": "TestPoint:TestPoint_Pad_D1.5mm",
+        "value": "IN B",
+        "at": [
+          0,
+          0
+        ],
+        "layer": "F.Cu"
+      },
+      "after": {
+        "footprint": "TestPoint:TestPoint_Pad_D1.5mm",
+        "value": "IN B",
+        "at": [
+          102.5,
+          81
+        ],
+        "layer": "F.Cu",
+        "board_mm": [
+          2.5,
+          11
+        ]
+      }
+    },
+    "board.footprints.TP3": {
+      "before": {
+        "footprint": "TestPoint:TestPoint_Pad_D1.5mm",
+        "value": "RETURN",
+        "at": [
+          0,
+          0
+        ],
+        "layer": "F.Cu"
+      },
+      "after": {
+        "footprint": "TestPoint:TestPoint_Pad_D1.5mm",
+        "value": "RETURN",
+        "at": [
+          121.5,
+          78
+        ],
+        "layer": "F.Cu",
+        "board_mm": [
+          21.5,
+          8
+        ]
+      }
+    },
+    "board.mechanical": {
+      "before": null,
+      "after": {
+        "width_mm": 24,
+        "height_mm": 16,
+        "round_drills": []
+      }
+    },
+    "board.tracks": {
+      "before": [],
+      "after": [
+        {
+          "net": "/IN_A",
+          "start": [
+            102.5,
+            75
+          ],
+          "mid": [],
+          "end": [
+            107.175,
+            75
+          ],
+          "width": [
+            0.2
+          ],
+          "layer": [
+            "F.Cu"
+          ]
+        },
+        {
+          "net": "/IN_B",
+          "start": [
+            102.5,
+            81
+          ],
+          "mid": [],
+          "end": [
+            107.175,
+            81
+          ],
+          "width": [
+            0.2
+          ],
+          "layer": [
+            "F.Cu"
+          ]
+        },
+        {
+          "net": "/LED_A",
+          "start": [
+            108.825,
+            75
+          ],
+          "mid": [],
+          "end": [
+            113.2125,
+            75
+          ],
+          "width": [
+            0.2
+          ],
+          "layer": [
+            "F.Cu"
+          ]
+        },
+        {
+          "net": "/LED_B",
+          "start": [
+            108.825,
+            81
+          ],
+          "mid": [],
+          "end": [
+            113.2125,
+            81
+          ],
+          "width": [
+            0.2
+          ],
+          "layer": [
+            "F.Cu"
+          ]
+        },
+        {
+          "net": "GND",
+          "start": [
+            114.7875,
+            75
+          ],
+          "mid": [],
+          "end": [
+            117,
+            75
+          ],
+          "width": [
+            0.51
+          ],
+          "layer": [
+            "F.Cu"
+          ]
+        },
+        {
+          "net": "GND",
+          "start": [
+            114.7875,
+            81
+          ],
+          "mid": [],
+          "end": [
+            117,
+            81
+          ],
+          "width": [
+            0.51
+          ],
+          "layer": [
+            "F.Cu"
+          ]
+        },
+        {
+          "net": "GND",
+          "start": [
+            121.5,
+            78
+          ],
+          "mid": [],
+          "end": [
+            119.5,
+            78
+          ],
+          "width": [
+            0.51
+          ],
+          "layer": [
+            "F.Cu"
+          ]
+        }
+      ]
+    },
+    "board.via_count.GND": {
+      "before": null,
+      "after": 3
+    },
+    "board.vias": {
+      "before": [],
+      "after": [
+        {
+          "net": "GND",
+          "at": [
+            117,
+            75
+          ]
+        },
+        {
+          "net": "GND",
+          "at": [
+            117,
+            81
+          ]
+        },
+        {
+          "net": "GND",
+          "at": [
+            119.5,
+            78
+          ]
+        }
+      ]
+    },
+    "board.zones": {
+      "before": [],
+      "after": [
+        {
+          "net": "GND",
+          "layers": [
+            "B.Cu"
+          ],
+          "filled": true,
+          "outlines": [
+            [
+              [
+                100,
+                70
+              ],
+              [
+                124,
+                70
+              ],
+              [
+                124,
+                86
+              ],
+              [
+                100,
+                86
+              ]
+            ]
+          ]
+        }
+      ]
+    }
+  }
+}

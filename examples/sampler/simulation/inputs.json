@@ -1,0 +1,10 @@
+{
+  "lowpass": {
+    "a0": {"source":"TP3.1", "output":"U1.6", "resistor":"R1", "capacitor":"C1", "step_v":1.0},
+    "a1": {"source":"TP4.1", "output":"U1.7", "resistor":"R2", "capacitor":"C2", "step_v":2.0}
+  },
+  "metrics": {
+    "a0_t50":[0.000061,0.000078], "a0_v":[0.999,1.001],
+    "a1_t50":[0.000061,0.000078], "a1_v":[1.999,2.001]
+  }
+}

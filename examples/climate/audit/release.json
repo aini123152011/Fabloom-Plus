@@ -1,0 +1,23 @@
+{
+  "status": "pass",
+  "assembly_count": 23,
+  "stencil": {
+    "status": "pass",
+    "counts": {
+      "U3": 4,
+      "TP1": 0,
+      "TP2": 0,
+      "TP3": 0
+    },
+    "issues": []
+  },
+  "issues": [],
+  "missing": [],
+  "manual_review": [
+    "C5438410 上料费",
+    "C82044 上料费",
+    "C51118 上料费",
+    "C2909890 上料费",
+    "C2934560 上料费"
+  ]
+}

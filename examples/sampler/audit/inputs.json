@@ -1,0 +1,13 @@
+{
+  "status": "pass",
+  "measurements": {
+    "a0_t50": 6.93149e-05,
+    "a0_v": 0.999955,
+    "a1_t50": 6.93149e-05,
+    "a1_v": 1.99991
+  },
+  "issues": [],
+  "model_sha256": "f50c548ce02bd8c3c3a949086bde0435ef04ad254139ee023b157f1355346c52",
+  "source_sha256": "892438e0c788bffcadd2addf8aa53b486ccfa8a8df1799fa7c74e20b5b85eb19",
+  "limits_sha256": "d92f54dfe1dc09af34bd1ed098bf12f6d3c8ed539bedadfb4b84322a7d280cf1"
+}

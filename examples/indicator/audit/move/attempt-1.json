@@ -1,0 +1,46 @@
+{
+  "edit": {
+    "bends": 4,
+    "reconnected": 4,
+    "placed": [
+      "R1",
+      "R2"
+    ]
+  },
+  "layout": {
+    "status": "manual_review",
+    "drc": {
+      "check": "drc",
+      "version": "10.0.8",
+      "errors": 0,
+      "warnings": 0,
+      "issues": [],
+      "status": "pass"
+    },
+    "tracks": {
+      "status": "pass",
+      "issues": [],
+      "width_review": [
+        "/LED_A",
+        "/LED_B",
+        "GND"
+      ],
+      "count": 11
+    },
+    "crystal": [],
+    "scope": "declared",
+    "visual": "manual_review"
+  },
+  "contracts": {
+    "status": "pass",
+    "issues": [],
+    "missing": [],
+    "manual_review": []
+  },
+  "connectivity": {
+    "status": "pass",
+    "pins": 11,
+    "pads": 11,
+    "differences": []
+  }
+}

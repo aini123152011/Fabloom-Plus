@@ -1,0 +1,29 @@
+{
+  "captured": "2026-12-14T21:02:16+08:00",
+  "currency": "USD",
+  "candidates": {
+    "C2848306": {
+      "replaces": "C2909890",
+      "footprint": "Sensor_Humidity:Sensirion_DFN-4_1.5x1.5mm_P0.8mm_SHT4x_NoCentralPad",
+      "pinout": "Sensirion SHT4x 7.3 版第 5.3、5.4 节，SDA、SCL、VDD、VSS 四端，中央免焊。",
+      "electrical": "原厂第 1、4、10 节，均为 SHT40-AD1B，3.3 V、0x44 和测量命令相同。R3 每卷一万只，按同批散买假设计价。",
+      "offer": {
+        "mpn": "SHT40-AD1B-R3", "manufacturer": "Sensirion", "refs": [],
+        "stock": 17108, "library": "extended", "tiers": {"1": "1.8447"},
+        "verified": true,
+        "source": "https://wmsc.lcsc.com/wmsc/upload/file/pdf/v2/lcsc/2304140030_Sensirion-SHT40-AD1B-R3_C2848306.pdf"
+      }
+    },
+    "C23380830": {
+      "replaces": "C51118",
+      "footprint": "Package_TO_SOT_SMD:SOT-23-5",
+      "restrictions": ["目录输入上限 5.5 V，600 mA 时压差 320 mV，需重算过冲、压差和热预算并核对厂商引脚。"],
+      "offer": {
+        "mpn": "AP2112K-3.3TRG1", "manufacturer": "TECH PUBLIC", "refs": [],
+        "stock": 94186, "library": "extended", "tiers": {"1": "0.1112"},
+        "verified": false,
+        "source": "https://www.lcsc.com/datasheet/lcsc_datasheet_2406281355_TECH-PUBLIC-AP2112K-3-3TRG1_C23380830.pdf"
+      }
+    }
+  }
+}

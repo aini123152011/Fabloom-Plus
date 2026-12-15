@@ -1,0 +1,56 @@
+{
+  "revision": "adb7692880d21dccc2d4aaf7bd2a4e1d7fd97d10dbea72669485a2878925e88f",
+  "circuits": [
+    "inputs"
+  ],
+  "artifacts": [
+    "firmware/main.c",
+    "firmware/flash.ld",
+    "firmware/sampler.bin",
+    "firmware/sampler.elf"
+  ],
+  "checks": {
+    "assembly": {
+      "description": "核对四层板批号、焊点、U1 方向和测试点开窗，拍摄正反面。",
+      "unit": "bool",
+      "minimum": 1.0,
+      "maximum": 1.0
+    },
+    "power": {
+      "description": "外部供电，SWD 烧录并断电重启，确认采集程序独立运行。",
+      "unit": "bool",
+      "minimum": 1.0,
+      "maximum": 1.0
+    },
+    "vdda": {
+      "description": "工作时在 C4 上量测模拟电源。",
+      "unit": "V",
+      "minimum": 3.295,
+      "maximum": 3.305
+    },
+    "current_ma": {
+      "description": "连续采样期间外部电源电流，排除调试器供电。",
+      "unit": "mA",
+      "minimum": 0.01,
+      "maximum": 50.0
+    },
+    "a0": {
+      "description": "TP3 输入 1.000 V，记录 100 帧的 A0 平均码。",
+      "unit": "LSB",
+      "minimum": 1217.0,
+      "maximum": 1265.0
+    },
+    "a1": {
+      "description": "TP4 输入 2.000 V，记录 100 帧的 A1 平均码。",
+      "unit": "LSB",
+      "minimum": 2458.0,
+      "maximum": 2506.0
+    },
+    "uart": {
+      "description": "TP5 串口 9600 8N1 连续采集 100 帧，检查字段、通道次序和异常帧。",
+      "unit": "bool",
+      "minimum": 1.0,
+      "maximum": 1.0
+    }
+  }
+}

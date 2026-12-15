@@ -1,0 +1,154 @@
+{
+  "status": "missing",
+  "revision": "adb7692880d21dccc2d4aaf7bd2a4e1d7fd97d10dbea72669485a2878925e88f",
+  "checks": {
+    "erc": {
+      "check": "erc",
+      "version": "10.0.8",
+      "errors": 0,
+      "warnings": 0,
+      "issues": [],
+      "status": "pass"
+    },
+    "contracts": {
+      "status": "pass",
+      "issues": [],
+      "missing": [],
+      "manual_review": []
+    },
+    "connectivity": {
+      "status": "pass",
+      "pins": 48,
+      "pads": 48,
+      "differences": []
+    },
+    "layout": {
+      "status": "manual_review",
+      "drc": {
+        "check": "drc",
+        "version": "10.0.8",
+        "errors": 0,
+        "warnings": 0,
+        "issues": [],
+        "status": "pass"
+      },
+      "tracks": {
+        "status": "pass",
+        "issues": [],
+        "width_review": [
+          "+3V3",
+          "GND"
+        ],
+        "count": 51
+      },
+      "bypass": [
+        {
+          "rule_id": "PCB_BYPASS_DISTANCE",
+          "pin": "U1.5",
+          "bypass_pin": "C4.1",
+          "net": "+3V3",
+          "distance_mm": 1.8707034104849407,
+          "limit_mm": 3.0,
+          "status": "pass"
+        },
+        {
+          "rule_id": "PCB_BYPASS_DISTANCE",
+          "pin": "U1.16",
+          "bypass_pin": "C5.1",
+          "net": "+3V3",
+          "distance_mm": 1.8707034104849407,
+          "limit_mm": 3.0,
+          "status": "pass"
+        }
+      ],
+      "crystal": [],
+      "scope": "declared",
+      "visual": "manual_review"
+    },
+    "production": {
+      "status": "pass",
+      "assembly_count": 11,
+      "stencil": {
+        "status": "pass",
+        "counts": {
+          "TP1": 0,
+          "TP2": 0,
+          "TP3": 0,
+          "TP4": 0,
+          "TP5": 0,
+          "TP6": 0,
+          "TP7": 0,
+          "TP8": 0
+        },
+        "issues": []
+      },
+      "issues": [],
+      "missing": [],
+      "manual_review": [
+        "C89040 上料费"
+      ]
+    },
+    "simulation/inputs": {
+      "status": "pass",
+      "measurements": {
+        "a0_t50": 6.93149e-05,
+        "a0_v": 0.999955,
+        "a1_t50": 6.93149e-05,
+        "a1_v": 1.99991
+      },
+      "issues": [],
+      "model_sha256": "f50c548ce02bd8c3c3a949086bde0435ef04ad254139ee023b157f1355346c52",
+      "source_sha256": "892438e0c788bffcadd2addf8aa53b486ccfa8a8df1799fa7c74e20b5b85eb19",
+      "limits_sha256": "d92f54dfe1dc09af34bd1ed098bf12f6d3c8ed539bedadfb4b84322a7d280cf1"
+    }
+  },
+  "missing": [
+    "当前版本样板实测和人工复核记录"
+  ],
+  "criteria": {
+    "assembly": {
+      "description": "核对四层板批号、焊点、U1 方向和测试点开窗，拍摄正反面。",
+      "unit": "bool",
+      "minimum": 1.0,
+      "maximum": 1.0
+    },
+    "power": {
+      "description": "外部供电，SWD 烧录并断电重启，确认采集程序独立运行。",
+      "unit": "bool",
+      "minimum": 1.0,
+      "maximum": 1.0
+    },
+    "vdda": {
+      "description": "工作时在 C4 上量测模拟电源。",
+      "unit": "V",
+      "minimum": 3.295,
+      "maximum": 3.305
+    },
+    "current_ma": {
+      "description": "连续采样期间外部电源电流，排除调试器供电。",
+      "unit": "mA",
+      "minimum": 0.01,
+      "maximum": 50.0
+    },
+    "a0": {
+      "description": "TP3 输入 1.000 V，记录 100 帧的 A0 平均码。",
+      "unit": "LSB",
+      "minimum": 1217.0,
+      "maximum": 1265.0
+    },
+    "a1": {
+      "description": "TP4 输入 2.000 V，记录 100 帧的 A1 平均码。",
+      "unit": "LSB",
+      "minimum": 2458.0,
+      "maximum": 2506.0
+    },
+    "uart": {
+      "description": "TP5 串口 9600 8N1 连续采集 100 帧，检查字段、通道次序和异常帧。",
+      "unit": "bool",
+      "minimum": 1.0,
+      "maximum": 1.0
+    }
+  },
+  "trials": {},
+  "stale": []
+}

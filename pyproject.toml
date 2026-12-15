@@ -1,0 +1,90 @@
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[project]
+name = "fabloom-plus"
+version = "1.0.0rc4"
+description = "从原生 EDA 到选型、验证与制造的本地硬件工程工作台"
+requires-python = ">=3.12"
+dependencies = [
+    "gerbonara>=1.6.3,<2",
+    "mcp>=1.22,<2",
+    "prompt-toolkit>=3.0.50,<4",
+    "pydantic>=2.10,<3",
+    "resvg-py>=0.2.5,<1",
+    "rich>=13",
+    "sexpdata>=1.0.2,<2",
+    "tomlkit>=0.13,<1",
+    "typer>=0.16,<1",
+]
+
+[project.scripts]
+fabloom = "fabloom.cli:main"
+fabloom-mcp = "fabloom.mcp:main"
+
+[dependency-groups]
+dev = ["pytest>=8", "ruff>=0.12", "mypy>=1.16", "pyyaml>=6", "pyserial>=3.5,<4"]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/fabloom"]
+
+[tool.hatch.build.targets.wheel.force-include]
+"skills" = "fabloom/skills"
+"examples/climate.json" = "fabloom/examples/climate.json"
+"examples/climate-stitch.json" = "fabloom/examples/climate-stitch.json"
+"examples/climate/build.py" = "fabloom/examples/climate/build.py"
+"examples/climate/enclosure/case.py" = "fabloom/examples/climate/enclosure/case.py"
+"examples/climate/software/monitor.py" = "fabloom/examples/climate/software/monitor.py"
+"examples/indicator-board.json" = "fabloom/examples/indicator-board.json"
+"examples/indicator-move.json" = "fabloom/examples/indicator-move.json"
+"examples/layout_climate.py" = "fabloom/examples/layout_climate.py"
+"examples/layout_vbus.py" = "fabloom/examples/layout_vbus.py"
+"examples/sampler-board.json" = "fabloom/examples/sampler-board.json"
+"examples/sampler/alternatives-scenario.json" = "fabloom/examples/sampler/alternatives-scenario.json"
+"examples/sampler/simulation/inputs.json" = "fabloom/examples/sampler/simulation/inputs.json"
+
+[tool.hatch.build.targets.sdist]
+include = [
+    "/src/fabloom/**/*.py",
+    "/skills/fabloom-*/SKILL.md",
+    "/examples/climate.json",
+    "/examples/climate-stitch.json",
+    "/examples/climate/build.py",
+    "/examples/climate/enclosure/case.py",
+    "/examples/climate/software/monitor.py",
+    "/examples/indicator-board.json",
+    "/examples/indicator-move.json",
+    "/examples/layout_climate.py",
+    "/examples/layout_vbus.py",
+    "/examples/sampler-board.json",
+    "/examples/sampler/alternatives-scenario.json",
+    "/examples/sampler/simulation/inputs.json",
+    "/pyproject.toml",
+    "/README.md",
+    "/uv.lock",
+]
+
+[tool.ruff]
+line-length = 100
+extend-exclude = [".work"]
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F", "I", "B", "UP", "D"]
+# 中文句号由中文文档规范约束，D415 仅接受西文标点。
+ignore = ["D415"]
+
+[tool.ruff.lint.pydocstyle]
+convention = "google"
+
+[tool.mypy]
+python_version = "3.12"
+files = ["src"]
+check_untyped_defs = true
+
+[[tool.mypy.overrides]]
+module = ["sexpdata", "resvg_py", "gerbonara.*", "pcbnew"]
+ignore_missing_imports = true
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

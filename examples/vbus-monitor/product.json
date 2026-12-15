@@ -1,0 +1,10 @@
+{
+  "name": "vbus-monitor",
+  "version": "0.1.0",
+  "eda": "kicad",
+  "modules": [
+    "hardware",
+    "simulation"
+  ],
+  "pending": []
+}

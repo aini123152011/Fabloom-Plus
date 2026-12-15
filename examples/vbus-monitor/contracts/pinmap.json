@@ -1,0 +1,7 @@
+{
+  "pins": [
+    {"pin":"TP1.1", "net":"/VBUS", "voltage_v":5.25, "role":"power"},
+    {"pin":"TP2.1", "net":"/VBUS_ADC", "voltage_v":2.652, "role":"analog"},
+    {"pin":"TP3.1", "net":"GND", "voltage_v":0, "role":"ground"}
+  ]
+}

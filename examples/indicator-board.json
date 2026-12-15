@@ -1,0 +1,24 @@
+{
+  "create":true,
+  "place":{
+    "TP1":{"at":[2.5,5],"label":[0,-2]},
+    "TP2":{"at":[0,6],"relative_to":"TP1","label":[0,-2]},
+    "R1":{"at":[5.5,0],"relative_to":"TP1","label":[0,-1.7]},
+    "R2":{"at":[5.5,0],"relative_to":"TP2","label":[0,-1.7]},
+    "D1":{"at":[6,0],"relative_to":"R1","angle":180,"label":[0,-1.7]},
+    "D2":{"at":[6,0],"relative_to":"R2","angle":180,"label":[0,-1.7]},
+    "TP3":{"at":[21.5,8],"label":[0,-2]}
+  },
+  "traces":[
+    {"net":"/IN_A","nodes":["TP1.1","R1.1"]},
+    {"net":"/IN_B","nodes":["TP2.1","R2.1"]},
+    {"net":"/LED_A","nodes":["R1.2","D1.2"]},
+    {"net":"/LED_B","nodes":["R2.2","D2.2"]},
+    {"net":"GND","nodes":["D1.1",[17,5]],"width_mm":0.51},
+    {"net":"GND","nodes":["D2.1",[17,11]],"width_mm":0.51},
+    {"net":"GND","nodes":["TP3.1",[19.5,8]],"width_mm":0.51}
+  ],
+  "vias":{"GND":[[17,5],[17,11],[19.5,8]]},
+  "plane":"GND",
+  "marks":[{"text":"FABLOOM  LED  v0.1","at":[12,1.35]},{"text":"A","at":[2.5,6.9]},{"text":"B","at":[2.5,12.9]},{"text":"GND","at":[21.5,10]},{"text":"+   K","at":[14,6.9]},{"text":"+   K","at":[14,12.9]},{"text":"3V3 MAX","at":[7.8,14.35]}]
+}
