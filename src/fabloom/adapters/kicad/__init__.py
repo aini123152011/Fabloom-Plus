@@ -5,6 +5,8 @@ import shutil
 import subprocess
 from pathlib import Path
 
+INSTALL = "请从 https://www.kicad.org/download/ 安装 KiCad 10，配置 PATH 或 KICAD_CLI。"
+
 
 def executable() -> Path:
     """查找本机 KiCad 命令行程序。
@@ -17,7 +19,7 @@ def executable() -> Path:
     """
     cli = shutil.which(os.environ.get("KICAD_CLI", "kicad-cli"))
     if not cli:
-        raise ValueError("找不到 kicad-cli，请安装 KiCad 10 并配置 PATH 或 KICAD_CLI。")
+        raise ValueError(f"找不到 kicad-cli。{INSTALL}")
     return Path(cli).resolve()
 
 

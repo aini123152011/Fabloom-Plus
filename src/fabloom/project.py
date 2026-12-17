@@ -1,7 +1,7 @@
 """管理独立产品目录、设计上下文、单写入者锁和原生快照。"""
 
-import asyncio
 import json
+import shutil
 import tempfile
 import time
 from collections.abc import Iterator
@@ -13,8 +13,8 @@ from uuid import uuid4
 
 from pydantic import Field
 
-from .adapters.kicad import run
-from .adapters.kicad.author import StrictModel, draw
+from .adapters.kicad import INSTALL, run
+from .adapters.kicad.author import StrictModel
 from .adapters.kicad.read import board_data, digest, native_check, schematic_data
 from .modules import read_drawing
 
@@ -225,17 +225,17 @@ def writer(root: Path) -> Iterator[None]:
         lock.unlink(missing_ok=True)
 
 
-def generate(root: Path, plan: Path, server: Path | None = None, sync_board: bool = False) -> dict:
-    """在独立暂存目录绘图，经 ERC 和逐引脚核验后发布整个硬件目录。
+def generate(root: Path, plan: Path, source: Path | None = None, sync_board: bool = False) -> dict:
+    """对照计划验收官方编辑器保存的单页工程，核验通过后发布到空硬件目录。
 
     Args:
         root: 已初始化的产品目录。
         plan: 绘图计划 JSON 文件。
-        server: 可选的 KiCad MCP 入口。
-        sync_board: 是否附带已同步、待布局的 PCB。
+        source: KiCad 工程目录，省略时返回编辑与导入指引。
+        sync_board: 同时验收在 KiCad 中从原理图更新的 PCB。
 
     Returns:
-        版本、原生 ERC、实际连接和已发布文件的摘要。
+        版本、原生 ERC、实际连接和已发布文件的摘要，或缺失输入的提示。
 
     Raises:
         ValueError: 目录非空、工具版本不符、原生检查或网表核对失败。
@@ -244,15 +244,33 @@ def generate(root: Path, plan: Path, server: Path | None = None, sync_board: boo
     product = product_at(root)
     drawing = read_drawing(plan)
     hardware = root / "hardware"
+    if source is None:
+        return {
+            "status": "missing",
+            "reason": f"请在 KiCad 10 中按计划绘制并另存 {product.name}.kicad_pro，使用 --source 指定工程目录。",
+            "install": INSTALL,
+        }
     version = run("version")
     if not version.startswith("10."):
-        raise ValueError(f"绘图需要 KiCad 10，当前版本 {version}")
+        raise ValueError(f"检测到 KiCad {version}。{INSTALL}")
     with writer(root), tempfile.TemporaryDirectory(dir=root) as tmp:
         if hardware.exists() and any(hardware.iterdir()):
             raise ValueError("硬件目录已有设计，请先保存快照并在独立工程生成候选版本。")
         stage = Path(tmp) / "hardware"
-        caps = asyncio.run(draw(stage, product.name, drawing, server, sync_board))
+        stage.mkdir()
         sheet = stage / f"{product.name}.kicad_sch"
+        suffixes = [".kicad_pro", ".kicad_sch"]
+        if sync_board:
+            suffixes.append(".kicad_pcb")
+        originals = [source / (product.name + suffix) for suffix in suffixes]
+        for path in originals:
+            if not path.is_file():
+                raise ValueError(f"请先在 KiCad 10 中保存 {path.name}，核对 --source 路径。")
+        baseline = {path: digest(path) for path in originals}
+        for path in originals:
+            shutil.copyfile(path, stage / path.name)
+        if any(digest(stage / p.name) != key or digest(p) != key for p, key in baseline.items()):
+            raise ValueError("复制期间原生工程发生变化，请保存后重试。")
         erc = native_check(sheet)
         if erc["status"] != "pass":
             raise ValueError(f"原生 ERC 失败 {erc['issues']}")
@@ -281,15 +299,12 @@ def generate(root: Path, plan: Path, server: Path | None = None, sync_board: boo
             board = board_data(sheet.with_suffix(".kicad_pcb"))
             if board["pads"] != {pin: net for net, pins in expected.items() for pin in pins}:
                 raise ValueError(f"同步后的焊盘与原理图不一致 {board['pads']}")
-        if not sheet.with_suffix(".kicad_pro").is_file():
-            raise ValueError("缺少 KiCad 原生工程文件。")
-        # 仅发布核验过的工程文件，MCP 备份和界面状态随暂存目录清理。
+        # 仅发布通过核验的原生文件，检查期间生成的临时文件留在暂存目录。
         release = Path(tmp) / "verified"
         release.mkdir()
-        for suffix in (".kicad_pro", ".kicad_sch", ".kicad_pcb"):
-            source = sheet.with_suffix(suffix)
-            if source.exists():
-                source.rename(release / source.name)
+        for suffix in suffixes:
+            verified = sheet.with_suffix(suffix)
+            verified.rename(release / verified.name)
         # Windows 无法用目录重命名覆盖空目录。rmdir 同时阻止覆盖并发新增的内容。
         if hardware.is_dir():
             hardware.rmdir()
@@ -297,11 +312,11 @@ def generate(root: Path, plan: Path, server: Path | None = None, sync_board: boo
     return {
         "status": "pass",
         "kicad": version,
-        "mcp": caps,
+        "source": str(source.resolve()),
         "erc": erc,
         "schematic": actual,
         "files": fingerprints(root),
-        "board": "unplaced" if sync_board else "missing",
+        "board": "verified_pads" if sync_board else "missing",
     }
 
 

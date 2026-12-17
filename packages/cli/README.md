@@ -1,10 +1,10 @@
 # Fabloom-Plus
 
-把 Codex、ZCode、Claude Code、Cursor 等 AI 助手接入本地硬件工程。安装器提供 13 个工程技能和 24 个 MCP 工具，支持 KiCad 10 与嘉立创 EDA 专业版，覆盖原生网表核对、PCB 改版、批量成本比较、仿真和制造资料复验。
+把 Codex、ZCode、Claude Code、Cursor 等 AI 助手接入本地硬件工程。安装器默认提供 13 个工程技能和 Fabloom CLI，支持 KiCad 10 与嘉立创 EDA 专业版，覆盖原生网表核对、PCB 改版、批量成本比较、仿真和制造资料复验。
 
 1.2.0 增加手册表格与引脚草案提取、候选料工况复算、单页模块组合及备选布局。用 `fabloom report <工程> <新文件.html>` 查看工程检查和实测判据。制造包复验通过后，可在离线报告中按位号或型号定位贴装件。
 
-用 `fabloom datasheet <工程> <关键词>` 搜索本地原厂 PDF。按 `.fabloom/examples/constraints/` 的样例登记手册、引脚与工况后，运行 `fabloom constraints <工程>` 检查 KiCad 原理图和 PCB。`fabloom simulate .fabloom/examples/constraints transient` 可直接复现电源阶跃扫描。[约束配置](https://github.com/aini123152011/Fabloom-Plus/blob/main/docs/guide.md#手册与工程约束)
+用 `fabloom datasheet <工程> <关键词>` 搜索本地原厂 PDF。在产品的 `contracts/constraints.json` 中登记手册、引脚与工况后，运行 `fabloom constraints <工程>` 检查 KiCad 原理图和 PCB。用 `fabloom simulate <工程> <基本名>` 运行产品的仿真模型。[约束配置](https://github.com/aini123152011/Fabloom-Plus/blob/main/docs/guide.md#手册与工程约束)
 
 [项目主页](https://github.com/aini123152011/Fabloom-Plus) · [27 个客户端的配置方式](https://github.com/aini123152011/Fabloom-Plus/blob/main/docs/guide.md#多客户端接入) · [命令与工具](https://github.com/aini123152011/Fabloom-Plus/blob/main/docs/guide.md#命令和工具)
 
@@ -16,16 +16,16 @@
 npx @zzqbiv05cx/fabloom@latest init
 ```
 
-安装器会预选检测到的客户端。用方向键移动、空格切换、`a` 全选、`n` 清空、回车确认、`Esc` 取消。根据 `imports` 提示导入 MCP 片段，重新打开工作区，用 `fabloom-design` 开始设计。
+安装器会预选检测到的客户端。用方向键移动、空格切换、`a` 全选、`n` 清空、回车确认、`Esc` 取消。重新打开工作区，用 `fabloom-design` 开始设计。
 
 ## 管理多个工作区
 
 ```sh
 npm install -g @zzqbiv05cx/fabloom@latest
-fabloom doctor --profile core
+fabloom doctor
 fabloom setup --codex --zcode --cursor --dry-run
 fabloom setup --codex --zcode --cursor
-fabloom mcp status
+fabloom status
 ```
 
 | 操作 | 命令 |
@@ -37,4 +37,6 @@ fabloom mcp status
 | 排查配置 | `fabloom status` 查看 `conflicts`，`fabloom repair` 补齐缺失文件 |
 | 移除某个客户端 | `fabloom uninstall -a cursor` |
 
-原生检查需要 KiCad 10，绘图使用 KiCad MCP Server，仿真使用 Ngspice。`fabloom doctor` 可检查 KiCad 接入。完整参考工程随源码提供，Climate C3 样板实测待完成。[使用手册](https://github.com/aini123152011/Fabloom-Plus/blob/main/docs/guide.md) · [参考工程](https://github.com/aini123152011/Fabloom-Plus/tree/main/examples)
+按工程需要从官网下载相应工具。KiCad 10 用户运行 `fabloom doctor --profile kicad` 检查 `kicad-cli`。嘉立创 EDA 专业版用户可运行 `fabloom doctor --profile easyeda` 检查 `lceda-pro` 和编辑器连接状态。[KiCad 官方下载](https://www.kicad.org/download/) · [嘉立创 EDA 专业版](https://pro.lceda.cn/)
+
+请用官方编辑器保存工程。`draw --source` 导入已保存的 KiCad 单页工程，`easyeda-check` 核对嘉立创导出的网表和工程归档。电路仿真使用 Ngspice。[使用手册](https://github.com/aini123152011/Fabloom-Plus/blob/main/docs/guide.md)

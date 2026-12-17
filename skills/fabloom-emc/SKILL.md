@@ -5,7 +5,7 @@ description: 在 Fabloom PCB 中复核实际填充参考面、跨分割、敏感
 
 # 回流、干扰与保护
 
-读取 `inspect_design` 的板层、焊盘、过孔和走线，先在 KiCad 中重铺铜并保存。按实际叠层在 `contracts/constraints.json` 的 `routing` 中定义 `returns` 的 `net`、`layer`、`plane`、`reference` 和 `evidence`。每段走线选相邻的连续参考面。
+读取 `fabloom inspect` 的板层、焊盘、过孔和走线，先在 KiCad 中重铺铜并保存。按实际叠层在 `contracts/constraints.json` 的 `routing` 中定义 `returns` 的 `net`、`layer`、`plane`、`reference` 和 `evidence`。每段走线选相邻的连续参考面。
 
 用 `separation` 指定敏感网、干扰网和最小铜边间距。用 `placement` 声明接口与保护件、晶振与芯片或敏感器件与干扰源的焊盘对。用 `signals` 和 `pdn` 初估阻抗、时延、等长、目标阻抗和阶跃压降。对照板厂叠层及工艺容差复算。
 

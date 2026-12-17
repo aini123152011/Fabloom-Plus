@@ -1,8 +1,0 @@
-{
-  "status": "manual_review",
-  "project_uuid": "3f1287f38f8758a9a5025cde36315ee54faddd7108c92a707211868970a58d22",
-  "checks": "manual_review",
-  "source_sha256": "c4072659a9803f15c84eb30fdf8017dc3d59423d0071a00a5d07872ac0496632",
-  "archive_sha256": "f720ce7cd443cc6eddb78521cf59dfa0152c5ec1033d7dedc0c980612124ce10",
-  "evidence": "examples/climate/audit/easyeda-stitch"
-}

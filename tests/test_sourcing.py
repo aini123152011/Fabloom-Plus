@@ -2,7 +2,6 @@
 
 import json
 from pathlib import Path
-from unittest.mock import AsyncMock
 
 import pytest
 from pydantic import ValidationError
@@ -88,53 +87,62 @@ def test_catalog_mismatch(quote: Path) -> None:
         sourcing.estimate_cost(quote.parent)
 
 
-def test_refresh_prices(quote: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """核对缺价、缺货和无效报价，并确认更新只发布到新路径。
+def test_refresh_prices(quote: Path) -> None:
+    """使用本地报价验证缺货、缺价、时效、身份、档位和独占写入。
 
     Args:
-        quote: 带有效历史报价的采购快照。
-        monkeypatch: 用可控的目录记录模拟 MCP 返回数据。
+        quote: 带历史报价的采购清单。
     """
-    previous = quote.read_bytes()
-    record = {
-        "id": "C51118",
-        "name": "AP2112K-3.3TRG1",
-        "manufacturer": "Diodes Incorporated",
-        "library_type": "extended",
-    }
-    monkeypatch.setenv("JLCPCB_MCP_URL", "https://example.invalid/mcp")
-    monkeypatch.setattr(sourcing, "query_parts", AsyncMock(return_value={"C51118": [record]}))
+    original = quote.read_bytes()
+    updated = json.loads(original)
+    updated["captured"] = "2026-12-15T08:00:00+08:00"
+    record = updated["offers"]["C51118"]
+    record.update(stock=None, tiers={}, refs=["U8"], verified=False)
+    source = quote.with_name("input.json")
+    source.write_text(json.dumps(updated), encoding="utf8")
     output = quote.parent / "history" / "new.json"
-    sourcing.refresh_prices(quote.parent, output)
+    assert sourcing.refresh_prices(quote.parent, output)["status"] == "missing"
+    sourcing.refresh_prices(quote.parent, output, source)
     result = sourcing.estimate_cost(quote.parent, 2, "3", output)
     assert result["missing"] == ["C51118 单价", "C51118 库存"]
     assert result["per_board"] is None
-
-    record.update(price="0.20", stock=0)
+    record.update(tiers={1: "0.33", 10: "0.20"}, stock=0)
+    source.write_text(json.dumps(updated), encoding="utf8")
     fresh = output.with_name("out-of-stock.json")
-    sourcing.refresh_prices(quote.parent, fresh)
+    sourcing.refresh_prices(quote.parent, fresh, source)
     result = sourcing.estimate_cost(quote.parent, 2, "3", fresh)
-    assert result["known_materials"] == "2.00"
-    assert result["issues"] == ["C51118 短缺 10 件"]
+    assert result["known_materials"] == "2.00" and result["issues"] == ["C51118 短缺 10 件"]
+    assert json.loads(fresh.read_bytes())["offers"]["C51118"]["verified"]
     with pytest.raises(FileExistsError):
-        sourcing.refresh_prices(quote.parent, quote)
-
+        sourcing.refresh_prices(quote.parent, quote, source)
     invalid = output.with_name("invalid.json")
-    for price, stock in [("待询", 10), ("NaN", 10), (0.2, -1), (0.2, True)]:
-        record.update(price=price, stock=stock)
-        with pytest.raises(ValueError, match="C51118"):
-            sourcing.refresh_prices(quote.parent, invalid)
+    for change in (
+        {"currency": "CNY"},
+        {"captured": "2020-01-01T00:00:00Z"},
+        {"offers": {}},
+        *(
+            {"offers": {"C51118": record | diff}}
+            for diff in ({"stock": True}, {"mpn": "other"}, {"tiers": {1: -1}})
+        ),
+    ):
+        source.write_text(json.dumps(updated | change), encoding="utf8")
+        with pytest.raises(ValueError):
+            sourcing.refresh_prices(quote.parent, invalid, source)
         assert not invalid.exists()
-    assert quote.read_bytes() == previous
+    assert quote.read_bytes() == original
 
 
-def test_stacked_pins() -> None:
-    """验证共享坐标必须同网，悬空标记不得覆盖已接线的引脚。"""
-    data = json.loads((Path(__file__).parents[1] / "examples/climate.json").read_bytes())
-    Drawing.model_validate(data)
-    data["stacked"]["J1.B9"] = "J1.A12"
+def test_stacked_pins(drawing: dict) -> None:
+    """验证重叠引脚必须同网且已接线的引脚不能标记悬空。
+
+    Args:
+        drawing: 临时的接线计划。
+    """
+    drawing["wires"].append(["P1.2", "P2.2"])
+    drawing["nets"]["GND"] = ["P1.2", "P1.3", "P2.2"]
+    drawing["stacked"] = {"P1.3": "P1.2"}
+    Drawing.model_validate(drawing)
     with pytest.raises(ValidationError, match="重叠引脚"):
-        Drawing.model_validate(data)
-    data["no_connect"].append("U2.1")
+        Drawing.model_validate(dict(drawing, stacked={"P1.3": "P1.1"}))
     with pytest.raises(ValidationError, match="悬空引脚"):
-        Drawing.model_validate(data)
+        Drawing.model_validate(dict(drawing, no_connect=["P2.1"]))

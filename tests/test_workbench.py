@@ -1,17 +1,11 @@
 """检查工程写入、原生证据、故障诊断及 AI 客户端的公共入口。"""
 
-import asyncio
 import json
 import os
-import re
 import shutil
-import subprocess
-import sys
 from pathlib import Path
 
 import pytest
-from mcp import ClientSession, StdioServerParameters
-from mcp.client.stdio import stdio_client
 from pydantic import ValidationError
 from typer.testing import CliRunner
 
@@ -23,28 +17,9 @@ from fabloom.cli import app
 from fabloom.integration import install_skills
 
 ROOT = Path(__file__).resolve().parents[1]
-SAMPLE = ROOT / "examples/vbus-monitor"
-PLAN = SAMPLE.with_suffix(".json")
 KICAD = pytest.mark.skipif(
     not shutil.which(os.getenv("KICAD_CLI", "kicad-cli")), reason="需要 KiCad"
 )
-
-
-@pytest.fixture
-def product(tmp_path: Path) -> Path:
-    """在带空格的中文目录内复制可修改样例。
-
-    Args:
-        tmp_path: pytest 提供的临时目录。
-
-    Returns:
-        与参考工程完全隔离的产品目录。
-    """
-    return shutil.copytree(
-        SAMPLE,
-        tmp_path / "硬件 验证",
-        ignore=shutil.ignore_patterns("audit", ".mcp-backups", "*.kicad_prl"),
-    )
 
 
 def test_initialization_and_lock(tmp_path: Path) -> None:
@@ -109,12 +84,15 @@ def test_publish_retry(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     assert calls == 2 and stage.is_dir()
 
 
-def test_plan_conflict() -> None:
-    """检查重复引脚在启动外部工具之前被拒绝。"""
-    config = json.loads(PLAN.read_bytes())
-    config["nets"]["GND"].append("R1.1")
+def test_plan_conflict(drawing: dict) -> None:
+    """检查重复引脚在启动外部工具之前被拒绝。
+
+    Args:
+        drawing: 含两端点的独立绘图计划。
+    """
+    drawing["nets"]["/LINK"].append("P1.1")
     with pytest.raises(ValidationError, match="重复"):
-        Drawing.model_validate(config)
+        Drawing.model_validate(drawing)
 
 
 def test_skills(tmp_path: Path) -> None:
@@ -214,24 +192,22 @@ def test_mechanical_evidence(tmp_path: Path) -> None:
 
 @KICAD
 def test_native_roundtrip(product: Path) -> None:
-    """以磁盘原生文件核对实际网表、地铜、ERC、DRC 和契约。
+    """以磁盘原生文件核对实际网表、ERC、DRC 和契约。
 
     Args:
-        product: 隔离的 KiCad 样例。
+        product: 临时生成的 KiCad 工程。
     """
     sheet, _ = project.sources(product)
-    plan = Drawing.model_validate_json(PLAN.read_bytes())
+    plan = Drawing.model_validate_json((product / "drawing.json").read_bytes())
     actual = project.inspect_design(product)
     assert actual["schematic"]["nets"] == {n: sorted(p) for n, p in plan.nets.items()}
     assert native_check(sheet)["errors"] == 0
     assert check_layout(product)["drc"]["status"] == "pass"
     assert check_connectivity(product)["status"] == "pass"
     assert validate_contracts(product)["status"] == "pass"
-    assert actual["board"]["mechanical"] == {"width_mm": 24, "height_mm": 14, "round_drills": []}
-    assert actual["board"]["via_count"] == {"GND": 3}
-    (zone,) = actual["board"]["zones"]
-    assert zone["net"] == "GND" and zone["layers"] == ["B.Cu"] and zone["filled"]
-    assert len(zone["outlines"][0]) >= 4
+    size = actual["board"]["mechanical"]
+    assert (size["width_mm"], size["height_mm"]) == (20, 10)
+    assert len(actual["board"]["mechanical"]["round_drills"]) == 2
 
 
 @KICAD
@@ -245,13 +221,13 @@ def test_disconnected_and_changed(product: Path) -> None:
     assert project.compare_design(product, key)["changes"] == {}
     sheet, _ = project.sources(product)
     text = sheet.read_text(encoding="utf-8")
-    start = text.index("\n\t(wire\n")
-    end = text.index("\n\t)", start) + 3
-    sheet.write_text(text[:start] + text[end:], encoding="utf-8")
+    sheet.write_text(
+        "\n".join(line for line in text.splitlines() if "(wire " not in line), encoding="utf8"
+    )
     assert check_connectivity(product)["status"] == "fail"
     assert native_check(sheet)["errors"] > 0
     changes = project.compare_design(product, key)["changes"]
-    assert "schematic.nets./VBUS" in changes
+    assert "schematic.nets./LINK" in changes
 
 
 @KICAD
@@ -263,6 +239,9 @@ def test_contract_failures(product: Path) -> None:
     """
     pinmap = product / "contracts/pinmap.json"
     pins = json.loads(pinmap.read_bytes())["pins"]
+    _, board = project.sources(product)
+    via = '(via (at 109 75) (size 0.8) (drill 0.4) (layers "F.Cu" "B.Cu") (net 1))'
+    board.write_text(board.read_text(encoding="utf8")[:-1] + via + ")", encoding="utf8")
     pins[-1]["role"] = "crystal_clock"
     pins.append(dict(pins[0], voltage_v=1.8))
     pinmap.write_text(json.dumps({"pins": pins}), encoding="utf-8")
@@ -272,167 +251,61 @@ def test_contract_failures(product: Path) -> None:
     )
     report = validate_contracts(product)
     assert report["status"] == "fail" and len(report["issues"]) == 3
-    assert check_layout(product)["crystal"] == [{"net": "GND", "via_count": 3, "status": "fail"}]
+    assert check_layout(product)["crystal"] == [{"net": "/LINK", "via_count": 1, "status": "fail"}]
 
 
 @KICAD
-def test_failed_drawing_does_not_publish(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """模拟服务误接线，确认原生网表复核失败后不发布候选目录。
+def test_failed_drawing_does_not_publish(tmp_path: Path, product: Path) -> None:
+    """从真实单页工程验证错误预期不发布，正确预期可重试并复核焊盘。
 
     Args:
         tmp_path: 受控生成的目标目录。
-        monkeypatch: 仅替换绘图服务，保留真实的 KiCad ERC 与回读。
+        product: 待导入的原生输入。
     """
-    root = tmp_path / "monitor"
-    project.initialize(root, "vbus-monitor")
-    plan = json.loads(PLAN.read_bytes())
-    plan["nets"]["/OTHER"] = plan["nets"].pop("/VBUS")
+    root = tmp_path / "imported"
+    source = product / "hardware"
+    drawing = product / "drawing.json"
+    project.initialize(root, "test")
+    assert project.generate(root, drawing)["status"] == "missing"
+    plan = json.loads((product / "drawing.json").read_bytes())
+    plan["nets"]["/OTHER"] = plan["nets"].pop("/LINK")
     candidate = root / "wrong.json"
     project.write_json(candidate, plan)
-
-    async def wrong_drawing(stage: Path, *_args: object) -> dict:
-        """提供与声明网名不同的有效图纸。
-
-        Args:
-            stage: 临时输出目录。
-            *_args: 与绘图服务保持相同的其余调用参数。
-
-        Returns:
-            空的工具能力记录。
-        """
-        shutil.copytree(SAMPLE / "hardware", stage)
-        return {}
-
-    monkeypatch.setattr(project, "draw", wrong_drawing)
     with pytest.raises(ValueError, match="回读与计划不一致"):
-        project.generate(root, candidate)
+        project.generate(root, candidate, source)
     assert not list((root / "hardware").iterdir())
     assert not (root / ".fabloom.lock").exists()
+    report = project.generate(root, drawing, source, True)
+    assert report["status"] == "pass" and Path(report["source"]) == source
+    assert (root / "hardware/test.kicad_pcb").is_file()
 
 
 @KICAD
-def test_stdio(product: Path) -> None:
-    """通过真实 stdio 客户端逐个调用已注册工具。
+def test_cli_workflow(product: Path) -> None:
+    """通过 CLI 验证实际业务入口、状态码和导出图面。
 
     Args:
         product: 已有原生工程的临时产品目录。
     """
     key = project.snapshot(product)["snapshot"]
-    args = {"project": str(product)}
-    climate = Path(__file__).resolve().parents[1] / "examples/climate"
-    indicator = climate.parent / "indicator"
-    constrained = shutil.copytree(climate, product.parent / "constraints")
-    shutil.copytree(climate.parent / "constraints", constrained, dirs_exist_ok=True)
     calls = {
-        "get_project_context": args,
-        "compose_drawing": {"plan": str(PLAN)},
-        "review_report": {"project": str(indicator), "output": str(product.parent / "review.html")},
-        "get_design_rules": {"stage": "pcb"},
-        "validate_contracts": args,
-        "search_datasheets": {
-            "project": str(climate),
-            "filename": "C2909890.pdf",
-            "page": 17,
-            "query": "SDA",
-        },
-        "check_constraints": {"project": str(constrained)},
-        "extract_datasheet": {"project": str(constrained), "ref": "U2", "pages": "11,21"},
-        "inspect_design": args,
-        "check_connectivity": args,
-        "check_layout": args,
-        "render_design": dict(args, region=[45, 40, 120, 53]),
-        "compare_design": dict(args, snapshot_id=key),
-        "estimate_cost": args,
-        "compare_parts": {
-            "project": str(climate),
-            "alternatives": str(climate / "alternatives.json"),
-            "setup": "3.00",
-        },
-        "simulate": {"project": str(indicator), "circuit": "indicator"},
-        "assess_product": {"project": str(indicator)},
-        "prepare_trial": {"project": str(indicator), "output": str(product.parent / "trial-form")},
-        "check_stencil": {
-            "project": str(climate),
-            "archive": str(climate / "audit/easyeda/layers.zip"),
-        },
-        "verify_release": {"project": str(climate), "package": str(climate / "production")},
+        "context": [product],
+        "compose": [product / "drawing.json"],
+        "rules": ["--stage", "pcb"],
+        "validate": [product],
+        "inspect": [product],
+        "connectivity": [product],
+        "layout": [product],
+        "render": [product, "--region", 45, "--region", 40, "--region", 45, "--region", 25],
+        "compare": [product, key],
+        "cost": [product],
     }
-
-    async def exercise() -> None:
-        """检查服务工具清单、参数模式、结构化响应与局部 PNG。"""
-        params = StdioServerParameters(
-            command=sys.executable,
-            args=["-m", "fabloom.mcp"],
-            env={
-                "PYTHONUTF8": "1",
-                "KICAD_CLI": str(shutil.which(os.getenv("KICAD_CLI", "kicad-cli"))),
-            },
-        )
-        async with stdio_client(params) as streams, ClientSession(*streams) as session:
-            await session.initialize()
-            # 专业版只在连接本地编辑器时才能实测，本处核验其工具发现和签名。
-            tools = {t.name: t for t in (await session.list_tools()).tools}
-            assert tools.keys() == calls.keys() | {
-                "easyeda_check",
-                "revise_easyeda",
-                "revise_board",
-                "record_trial",
-            }
-            assert "manifest" in tools["easyeda_check"].inputSchema["required"]
-            for tool in ("revise_board", "revise_easyeda"):
-                assert {"plan", "output"} <= set(tools[tool].inputSchema["required"])
-            assert "report" in tools["record_trial"].inputSchema["required"]
-            for name, arguments in calls.items():
-                response = await session.call_tool(name, arguments)
-                assert not response.isError, response.content
-                data = response.structuredContent
-                if name == "review_report":
-                    assert data and data["status"] == "missing" and data["assembly_count"] == 4
-                    assert Path(data["output"]).is_file()
-                    continue
-                if name in ("estimate_cost", "assess_product") or (
-                    name == "simulate" and not shutil.which("ngspice")
-                ):
-                    assert data and data["status"] == "missing"
-                    continue
-                assert data and data.get("status") not in ("fail", "missing", "error")
-                if name == "search_datasheets":
-                    assert data["matches"][0]["page"] == 17
-                if name == "check_constraints":
-                    assert data["status"] == "manual_review" and data["results"]
-                if name == "extract_datasheet":
-                    assert data["draft"]["electrical"]["pinmux"]["U2.3"]["gpio"] == 4
-                if name == "render_design":
-                    assert Path(data["images"][0]).read_bytes().startswith(b"\x89PNG")
-                if name == "compare_design":
-                    assert data["changes"] == {}
-
-    asyncio.run(exercise())
-
-
-@pytest.mark.skipif(not shutil.which("ngspice"), reason="需要 Ngspice")
-def test_spice_boundaries(tmp_path: Path) -> None:
-    """检查直流边界、功耗和截止频率，捕获退出码为零的测量失败。
-
-    Args:
-        tmp_path: Ngspice 日志输出目录。
-    """
-    log = tmp_path / "monitor.log"
-    subprocess.run(
-        ["ngspice", "-b", "-o", str(log), str(SAMPLE / "simulation/monitor.cir")],
-        timeout=30,
-        check=True,
-        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-    )
-    output = log.read_text(encoding="utf-8", errors="replace")
-    expected = {
-        "adc_low": 2.375,
-        "adc_nominal": 2.5,
-        "adc_high": 2.625,
-        "max_current": 0.0002625,
-        "max_r1_power": 0.0006890625,
-        "cutoff_hz": 318.31,
-    }
-    for metric, value in expected.items():
-        match = re.search(rf"^{metric}\s*=\s*([-+.e\d]+)", output, re.MULTILINE)
-        assert match and float(match[1]) == pytest.approx(value, rel=1e-4), output
+    runner = CliRunner()
+    for name, args in calls.items():
+        response = runner.invoke(app, [name, *map(str, args)])
+        assert response.exit_code == 0, (name, response.output, response.exception)
+        data = json.loads(response.stdout)
+        if name == "render":
+            assert Path(data["images"][0]).read_bytes().startswith(b"\x89PNG")
+        if name == "compare":
+            assert data["changes"] == {}

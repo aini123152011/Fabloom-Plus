@@ -4,33 +4,24 @@
 
 用户通过自然语言表达需求，AI 负责方案设计、器件选型、阅读手册、绘制原理图、PCB 布局布线、仿真验证、修正问题，以及后续固件、外壳和上位机开发。Fabloom-Plus 为 AI 提供专业知识、工具调用能力、工程约束和持续积累的设计经验。
 
-首个开发里程碑要验证 AI 能否操作真实 EDA，生成可继续编辑的原生工程，并从保存后的文件中读回实际连接关系。后续每增加一个 Skill、一条规则或一个 MCP 工具，都要能在具体设计任务中验证其作用。
+首个开发里程碑要验证 AI 能否操作真实 EDA，生成可继续编辑的原生工程，并从保存后的文件中读回实际连接关系。后续每增加一个 Skill、一条规则或一条 CLI 命令，都要能在具体设计任务中验证其作用。
 
 ## 实施索引
 
 | 范围 | 已落地的工程路径 | 验收依据 |
 |---|---|---|
-| 1.2.0 工作台 | 13 个工作区技能、41 个 CLI 命令与 24 个 MCP 工具，npm 与 Python 共用 Agent 多选菜单 | [安装、命令与接入](README.md) · [十一章功能核查与重复项分析](docs/design-audit.md) |
-| 参数提取与替代复算 | 同页表头、章节、参数行和单位相互核对，供电和额定值代入原工况，按技术可行方案整批成本评分 | [三份原厂手册与候选对照测试](tests/test_evidence.py) |
+| 1.2.0 工作台 | 13 个工作区技能、40 个顶层命令，npm 与 Python 共用 Agent 多选菜单 | [安装、命令与接入](README.md) · [功能与重复项核查](docs/design-audit.md) |
+| 参数提取与替代复算 | 同页表头、章节、参数行和单位相互核对，供电和额定值代入原工况，按技术可行方案整批成本评分 | [引文与候选对照测试](tests/test_evidence.py) |
 | 单页复用与装配核对 | 按位号和网络映射复用单页模块，按实际焊盘估算候选走线长度，离线联动贴装位号和坐标 | [模块、布局及报告验证](tests/test_composition.py) |
 | 手册与工况约束 | 原厂 PDF 版本与引文、物理引脚功能矩阵、供电与接口裕量、实布线宽与参考平面、EMC 和 SI/PI 初筛、Ngspice 角点扫描 | [工程约束与模型边界](docs/guide.md#手册与工程约束) |
-| 多客户端分发 | npm 和 Python 两种入口，含 ZCode 在内的 15 个客户端写入项目配置，12 个客户端与通用入口导出 MCP 片段 | [客户端接入与升级](README.md#多客户端接入) |
-| 原生绘图 | 单页绘图计划 → 暂存工程 → MCP 放置、接线、保存 → 独立 KiCad 进程导出 XML → 逐器件、逐引脚比对和 ERC | [绘图计划](examples/vbus-monitor.json) · [可编辑工程](examples/vbus-monitor/hardware/vbus-monitor.kicad_pro) |
-| 验证支路 | 监测支路验证封装同步、两层布局、地铜、DRC、视觉复核、仿真及改版快照 | [用例规格](examples/vbus-monitor/spec.md) · [验收记录](examples/vbus-monitor/audit/review.md) |
-| 整机与局部改版 | Climate C3 两层板，USB-C 从 14 mm 移至 17 mm，联动更新外壳开口，检查前后差异 | [产品规格](examples/climate/spec.md) · [改版证据](examples/climate/audit/revision/difference.json) |
-| 选型与性价比 | 以电气、温升、引脚封装和库存为约束，按批量计算采购与上料成本，保留备选和待询项 | [选型依据](examples/climate/decisions.md) · [批量成本](examples/climate/audit/costs.json) |
-| 双 EDA 与跨端开发 | 实际回读两套原生工程，交付固件、外壳、上位机、仿真和制造候选包 | [验收记录](examples/climate/audit/review.md) |
-| 装配核对 | 比对两套 Gerber 的局部钢网，复验原生工程、契约、采购、钻孔、BOM 和 CPL | [专业版钢网](examples/climate/audit/easyeda/stencil.json) · [KiCad 制造包复验](examples/climate/audit/release.json) |
-| 通用布局与改版 | 24 × 16 mm 双路指示板从空白 PCB 完成双层布局、走线和地铜，二次改版移动 R1、R2 并重接四段铜线 | [布局计划](examples/indicator-board.json) · [复核与制造](examples/indicator/audit/review.md) |
-| 专业版写入回读 | 由原生归档导入独立副本，实际调整原理图文字和 PCB 丝印位置，保存、重载、逐图元核对，导出归档和制造层 | [修订副本](examples/climate/audit/easyeda-revision/candidate.epro2) · [原生检查](examples/climate/audit/easyeda-revision/checks.json) |
-| 工程规则与故障注入 | 线段方向、独立转角、按角色线宽、去耦焊盘距离、晶振过孔、错料、无效附件与复测顺序 | [故障用例](tests/test_revision.py) · [工程经验](knowledge/lessons/board-origin-and-branches.md) |
-| 单项替代成本比较 | 以基准网表为依据，排除技术未核准和短缺方案，比较含备料、套料和一次性费用的整批成本 | [千板比较](examples/climate/audit/alternatives.json) |
-| 四层板与自动建模 | 四层采集板，按真实内层平面生成制造包，按异网净距选择折点，按网表和标称值生成两路 RC 模型 | [采样板复核](examples/sampler/audit/review.md) · [布线经验](knowledge/lessons/via-and-plane.md) |
-| 专业版过孔改版 | 独立副本新增缝合孔，重铺铜，保存重载后逐孔精确核验 | [图面与检查](examples/climate/audit/easyeda-stitch/review.md) |
-| 组合备料 | 互斥替代、整批备料与多供应商整单计费，演示数据单独标注 | [组合报价演算](examples/sampler/alternatives-scenario.json) |
-| 实物验收与回流 | 根据工程版本生成实测模板，封存原始附件和复测链。三套产品当前均缺样板记录 | [整机验收](examples/climate/audit/assessment-rc1.json) · [指示板验收](examples/indicator/audit/assessment-rc1.json) · [采样板验收](examples/sampler/audit/assessment.json) |
+| 多客户端分发 | npm 和 Python 支持含 ZCode 在内的 27 个客户端与通用入口，按所选技能目录去重安装 | [客户端接入与升级](docs/guide.md#多客户端接入) |
+| 原生绘图与改版 | 通过官方工具保存，核对导出网表、ERC、焊盘连接、板框、DRC 与快照差异 | [工程操作](src/fabloom/project.py) · [板图改版](src/fabloom/board.py) |
+| 嘉立创 EDA 专业版 | 核对 ENET、归档中的实例、同号焊盘、文字和过孔变化 | [归档复核](tests/test_easyeda.py) |
+| 选型与性价比 | 核查封装、引脚、电气条件和库存，按批量比较互斥替代、包装取整、上料和供应商整单费用 | [采购逻辑](src/fabloom/sourcing.py) |
+| 制造与装配 | 按实际层叠导出并复验 Gerber、钻孔、局部钢网、BOM 和 CPL | [制造包复验](src/fabloom/production.py) · [钢网核对](src/fabloom/stencil.py) |
+| 跨端与实物验收 | 绑定固件、外壳、上位机产物和仿真输入，生成实测模板，封存附件与复测记录 | [验收流程](src/fabloom/acceptance.py) |
 
-1.0.0 为工作台软件正式版。软件按自动化测试、发行包安装和 MCP 握手结果验收。Climate C3 实际打板、装配、点亮和问题回流延期至样板到位后，实物验收状态以 `assess` 和原始记录为准。嘉立创专业版保留 U3 料号匹配警告。原版与 Next 用于工作流和架构参考，工作台可独立安装运行。
+工作台软件以自动化测试、发行包安装和工作区命令运行结果验收。每个产品的制造和实物验收状态以该工程的 `assess` 输出及原始记录为准。
 
 ### 性价比纳入设计范围
 
@@ -62,7 +53,7 @@ AI 读取现有工程，确认接口位置和受影响的网络，更新机械�
 
 ## 二、整体架构
 
-Fabloom-Plus 采用本地模块化架构。Skills 指导专业工作，MCP 和原生 API 执行工具操作，规则引擎检查工程约束。
+Fabloom-Plus 采用本地模块化架构。Skills 指导专业工作，CLI 调用本地工程模块和官方 EDA 工具，规则引擎检查工程约束。
 
 ```text
                     用户自然语言需求
@@ -73,7 +64,7 @@ Fabloom-Plus 采用本地模块化架构。Skills 指导专业工作，MCP 和�
                            │
          ┌─────────────────┼─────────────────┐
          │                 │                 │
-       Skills          MCP / API      Engineering Rules
+       Skills             CLI         Engineering Rules
       专业工作流         工具执行           工程规则
          │                 │                 │
          └─────────────────┼─────────────────┘
@@ -94,7 +85,6 @@ Fabloom-Plus 采用本地模块化架构。Skills 指导专业工作，MCP 和�
 |---|---|
 | **Agent** | 理解用户需求，进行工程推理，制定方案并处理异常 |
 | **Skills** | 指导 AI 执行专业任务、选择工具和判断结果 |
-| **MCP / API** | 操作 EDA、查询器件、读取设计数据 |
 | **Rules** | 检查可以确定性判断的工程约束 |
 | **Knowledge** | 保存经过验证的设计经验、参考电路和专业知识 |
 | **Context** | 保存项目需求、设计意图、当前进度和未解决问题 |
@@ -114,10 +104,9 @@ Fabloom-Plus 采用本地模块化架构。Skills 指导专业工作，MCP 和�
 | 数据模型 | Pydantic v2 | 强类型校验，自动生成 JSON Schema |
 | AI Skills | `SKILL.md` + Markdown | 便于阅读、维护和按需加载 |
 | 项目级约束 | `AGENTS.md` | 在工程上下文中声明通用约束 |
-| MCP 开发 | 官方 Python MCP SDK | 提供 Fabloom 专属工具，支持 stdio |
-| KiCad | KiCad MCP + IPC API + `kicad-cli` | 编辑工程、读取状态、执行原生检查 |
-| 嘉立创专业版 | `easyeda-agent` + 官方 `eda` API + TypeScript | 操作编辑器和原生设计对象 |
-| 器件供应链 | JLCPCB MCP、LCSC、Digi-Key | 选型、库存、价格及资料查询 |
+| KiCad | 官方编辑器、`kicad-cli` 与 KiCad 自带的 `pcbnew` | 编辑工程、读取状态、执行原生检查 |
+| 嘉立创专业版 | 官方编辑器和 `lceda-pro` | 原生编辑、检查、导出和本地回读 |
+| 器件供应链 | 供应商报价与原厂手册 | 核对库存、阶梯价、封装与额定值 |
 | 工程计算 | Decimal + NumPy + SciPy | 精确尺寸计算及电路分析，科学计算依赖按需安装 |
 | 几何处理 | Shapely | 板框、净距、碰撞和区域分析 |
 | 视觉审查 | Pillow + SVG 渲染 + AI 多模态 | 图面检查、局部放大和问题定位 |
@@ -127,9 +116,9 @@ Fabloom-Plus 采用本地模块化架构。Skills 指导专业工作，MCP 和�
 | 质量保证 | pytest + Ruff + mypy | 自动测试、统一格式及类型检查 |
 | 持续集成 | GitHub Actions | 跨平台构建、测试和发布 |
 
-Windows 上通过 npm 或 Python 安装工作台。客户端登记表统一维护技能目录、项目配置和 stdio 启动格式。安装器按路径复用技能与服务，以文件及服务摘要识别用户修改。升级前核对变更，写入失败时逆序恢复。KiCad 10 和嘉立创专业版共享工程规则，各自保留原生操作能力。
+Windows 上通过 npm 或 Python 安装工作台。客户端登记表维护技能目录和本机发现规则。安装器按路径复用技能和参考资料，以文件摘要识别用户修改。升级前核对变更，写入失败时逆序恢复。KiCad 10 和嘉立创专业版共享工程规则，各自保留原生操作能力。
 
-前期工具调查发现 KiCad MCP 提供工程创建、元件放置、PCB 同步、布线、铺铜和 ERC/DRC 等工具。首版需要实测原理图接线、保存、重新打开和网表回读，逐项记录工具版本与实际支持的操作。
+原生工程保存后重新打开，独立导出网表，对照预期连接并执行适用的 ERC、DRC 和图面检查。复核记录应包含工具版本、工程版本和检查结果。
 
 ## 四、项目目录设计
 
@@ -169,7 +158,7 @@ Fabloom-Plus/
 │   │   └── spice/
 │   ├── analysis/                几何、电气和视觉分析
 │   ├── generators/              跨端代码生成
-│   └── mcp/                     Fabloom MCP 服务
+│   └── workspace.py             技能和参考资料安装管理
 │
 ├── knowledge/                   工程知识库
 │   ├── circuits/                经过验证的参考电路
@@ -179,8 +168,7 @@ Fabloom-Plus/
 │   └── lessons/                 通用问题与经验
 │
 ├── templates/                   产品工程模板
-├── integrations/                AI 客户端接入配置
-├── examples/                    完整参考产品
+├── packages/cli/                npm 命令行入口
 ├── tests/                       自动化测试
 └── docs/                        架构、开发与使用文档
 ```
@@ -206,33 +194,24 @@ fabloom-pcb/
 
 用户只要求修改 PCB 丝印时，主 Skill 加载 PCB 丝印和视觉检查相关资料。用户从零设计完整产品时，按设计进度逐步加载选型、原理图、仿真、布局布线和跨端开发等专业技能。
 
-已有的 `kicad-happy`、`easyeda-agent`、`pcb-layout-design`、`datasheets`、`emc`、`spice` 等外部技能通过集成配置接入。配置中记录适用范围和经过验证的版本，减少重复维护。
+专业技能给出官方工具的操作步骤、必要的导出文件和复核方法。工作台按任务检查本机工具，缺失时提示用户从官方渠道安装。
 
-## 六、MCP 工具设计
+## 六、命令行与原生工具
 
-优先复用现有专业 MCP 和原生工具，使用轻量的 `fabloom-mcp` 补充跨工具、跨工程的能力。
+Agent 通过 `fabloom` 命令读取工程上下文、执行检查、比较结果。工程师可以在相同目录下复现命令，核对输出与原始证据。
 
-| 工具 | 职责 |
+| 命令 | 功能 |
 |---|---|
-| `kicad` | 原理图和 PCB 原生编辑 |
-| `jlcpcb` | 器件查询、库存、封装与价格 |
-| `easyeda-agent` | 通过 CLI 和原生 API 操作嘉立创专业版 |
-| `fabloom` | 工程上下文、设计检查、数据关联和结果反馈 |
+| `fabloom context` | 读取产品规格、设计决策和待解决事项 |
+| `fabloom rules` | 查询工程规则 |
+| `fabloom validate` | 校验跨端接口契约 |
+| `fabloom inspect` | 读取原生设计数据并生成结构化摘要 |
+| `fabloom connectivity` | 核查原理图网络与 PCB 焊盘映射 |
+| `fabloom layout` | 检查布局、布线和几何约束 |
+| `fabloom render` | 导出原理图和 PCB 图面供视觉复核 |
+| `fabloom compare` | 比较工程当前状态与快照的差异 |
 
-Fabloom 自有 MCP 优先实现以下八个工具。
-
-| 工具名称 | 功能 |
-|---|---|
-| `get_project_context` | 获取当前产品规格、设计决策和待解决事项 |
-| `get_design_rules` | 按器件、网络类型和设计阶段查询适用规则 |
-| `validate_contracts` | 校验跨端接口契约 |
-| `inspect_design` | 读取原生设计数据并生成结构化摘要 |
-| `check_connectivity` | 核查原理图网络与 PCB 焊盘映射 |
-| `check_layout` | 检查净距、重叠、特殊网络和布局约束 |
-| `render_design` | 导出原理图、PCB 以及指定问题区域的图像 |
-| `compare_design` | 比较修改前后的工程差异 |
-
-CLI 和 MCP 共用同一套 Python 业务代码。专业 EDA 已提供的底层操作直接使用对应工具。
+KiCad 用户通过 `fabloom doctor --profile kicad` 检查本机工具。使用官方编辑器绘图并保存后，`fabloom draw --source` 按绘图计划核验原生文件。嘉立创 EDA 专业版用户可运行 `fabloom doctor --profile easyeda` 检查官方 CLI，在专业版中完成修改与原生检查，导出 ENET 网表和 `.epro2` 归档供工作台复核。供应商报价通过 `fabloom refresh-prices --quotes` 从本地文件导入。
 
 ## 七、如何真正约束 AI
 
@@ -312,7 +291,7 @@ Fabloom-Plus 使用独立的工程格式和发布周期。原有能力经过实�
 ### 从 Fabloom 提取
 
 - AI 研发工作流和专业 Skills。
-- MCP 配置、工具发现和安装经验。
+- 官方工具版本、环境检测和安装经验。
 - PCB 工程规范、视觉审查和五大专项审查。
 - 软硬件协同设计方法。
 
@@ -321,7 +300,7 @@ Fabloom-Plus 使用独立的工程格式和发布周期。原有能力经过实�
 - Pydantic 数据模型和统一中文诊断。
 - KiCad、嘉立创原生数据采集能力。
 - 几何计算、机械约束与跨端代码生成。
-- 经过测试的文件事务处理、制造文件核验和测试样例。
+- 经过测试的文件事务处理、制造文件核验和故障诊断方法。
 
 [原版项目](../Fabloom/README.md) · [Next 架构](../Fabloom-Next/docs/architecture.md)
 
@@ -338,16 +317,14 @@ Fabloom-Plus 使用独立的工程格式和发布周期。原有能力经过实�
 | **0.7.0** | 固件、外壳、上位机协同 | 完成一个跨端参考产品 |
 | **0.8.0** | 双层与四层板通用流程、嘉立创深度接入 | 跨产品复现原生布局、内层制造和专业版过孔写入回读 |
 | **0.9.0** | 走线避障、自动仿真和组合选型 | 识别异网冲突，核对网表驱动的 RC 响应，比较互斥组合与多供应商成本 |
-| **1.0.0** | 工作台软件正式发布 | 测试通过，验证安装、Agent 配置和 MCP 握手，交付发行包 |
+| **1.0.0** | 工作台软件正式发布 | 测试通过，验证安装、技能发现和命令行调用，交付发行包 |
 | **1.1.0** | 手册约束驱动设计 | 核对原厂引文和原生引脚，复算工况裕量，检查实填铜区，按公差组合仿真，保留样板验证项 |
 | **1.2.0** | 手册提取、约束选型、模块复用和装配复核 | 提取真实手册的待核参数和物理脚，排除越界候选，展开单页模块，从指定位置筛选布局并导出版本绑定的离线报告 |
-| 样板到位后 | Climate C3 实物验收 | 实际打板、装配、点亮，按九项判据记录实测、问题和复测结果 |
+| 样板到位后 | 产品实物验收 | 按工程判据记录打板、装配、点亮、实测和复测结果 |
 
-## 十一、首个参考项目
+## 十一、产品工程验收
 
-首块验证板选择 **USB-C 供电的环境传感器开发板**，包含电源转换、微控制器、I²C 传感器、状态指示灯、按键和调试接口。具体器件在设计阶段根据原厂资料和库存确定。
-
-该项目覆盖器件选型、电源、数字接口、布局布线、固件、外壳及上位机。按开发路线逐步验证三个问题。
+以用户提供的规格、原生工程和对应版本的实测记录逐项验证。
 
 1. **从需求到图纸。** AI 能否从一句自然语言需求开始，绘制出可继续编辑的原理图和 PCB？
 2. **发现并修正问题。** AI 能否通过原生检查、工程规则和视觉反馈，发现并修正自己的设计错误？

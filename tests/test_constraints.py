@@ -1,7 +1,6 @@
-"""用手册原件、隔离工程和故障输入验证手册约束的完整调用路径。"""
+"""用临时手册、隔离工程和故障输入验证手册约束的完整调用路径。"""
 
 import json
-import os
 import shutil
 from pathlib import Path
 from unittest.mock import patch
@@ -10,36 +9,29 @@ import httpx
 import pytest
 from typer.testing import CliRunner
 
-from fabloom.acceptance import design_revision
-from fabloom.checks import check_constraints, check_layout, validate_contracts
+from fabloom.checks import check_constraints
 from fabloom.cli import app
 from fabloom.datasheets import Citation, fetch_datasheet, pdf_path, search_datasheets
 from fabloom.electrical import Electrical, Report, check_electrical
-from fabloom.production import release_inputs
-from fabloom.project import initialize
+from fabloom.project import initialize, sources, write_json
 from fabloom.routing import Routing, check_routing
-from fabloom.simulation import Limits, corners, parameterize, simulate
+from fabloom.simulation import Limits, corners, lowpass_deck, parameterize, simulate
 
-EXAMPLES = Path(__file__).resolve().parents[1] / "examples"
-CLIMATE = EXAMPLES / "climate"
-DEMO = EXAMPLES / "constraints"
-KICAD = pytest.mark.skipif(
-    not shutil.which(os.getenv("KICAD_CLI", "kicad-cli")), reason="需要 KiCad"
-)
 SPICE = pytest.mark.skipif(not shutil.which("ngspice"), reason="需要 Ngspice")
 
 
-def test_pdf_search_and_import(tmp_path: Path) -> None:
+def test_pdf_search_and_import(tmp_path: Path, manual: bytes) -> None:
     """验证原厂文本检索、物理页码、独占下载与目录边界。
 
     Args:
         tmp_path: 临时产品目录。
+        manual: 单页 PDF 字节。
     """
     initialize(tmp_path)
     source = "https://example.org/sensor.pdf"
     response = httpx.Response(
         200,
-        content=(CLIMATE / "datasheets/C2909890.pdf").read_bytes(),
+        content=manual,
         request=httpx.Request("GET", source),
     )
     with patch("fabloom.datasheets.httpx.stream") as request:
@@ -48,89 +40,119 @@ def test_pdf_search_and_import(tmp_path: Path) -> None:
         with pytest.raises(FileExistsError):
             fetch_datasheet(tmp_path, source, "sensor.pdf")
     result = CliRunner().invoke(
-        app, ["datasheet", str(tmp_path), "supply voltage", "--page", "9", "--limit", "1"]
+        app, ["datasheet", str(tmp_path), "supply voltage", "--page", "1", "--limit", "1"]
     )
     assert result.exit_code == 0, result.output
     match = json.loads(result.stdout)["matches"][0]
-    assert match["page"] == 9 and match["sha256"] == imported["sha256"]
+    assert match["page"] == 1 and match["sha256"] == imported["sha256"]
     assert "3.6 V" in match["quantities"]
-    assert search_datasheets(tmp_path, "不存在", page=9)["status"] == "missing"
+    assert search_datasheets(tmp_path, "不存在", page=1)["status"] == "missing"
     assert check_constraints(tmp_path)["status"] == "missing"
     for name in ("../sensor.pdf", "C:\\sensor.pdf", "sensor.pdf:stream.pdf", "other.txt"):
         with pytest.raises(ValueError):
             pdf_path(tmp_path, name)
 
 
-@KICAD
-def test_native_constraints(tmp_path: Path) -> None:
-    """逐项核对示例引用、偏置实值、热耗散、板线和旧版签认失效。
-
-    Args:
-        tmp_path: 独立复制的 Climate C3 工程。
-    """
-    shutil.copytree(CLIMATE, tmp_path, dirs_exist_ok=True)
-    assert "constraints" not in validate_contracts(tmp_path)
-    shutil.copytree(DEMO, tmp_path, dirs_exist_ok=True)
-    result = check_constraints(tmp_path)
-    assert result["status"] == "manual_review", result["issues"]
-    assert not result["missing"]
-    rows = {(r["kind"], r["target"]): r for r in result["results"]}
-    assert rows["pinmux", "U2.3"]["net"] == "/SCL"
-    assert rows["bias", "U3.1"]["rise_ns"] == pytest.approx(855.77, abs=0.01)
-    assert rows["regulator", "U1"]["peak_w"] == pytest.approx(0.85)
-    assert rows["clamp", "U1.1"]["margin_v"] == pytest.approx(-5.1)
-    assert rows["power", "/VBUS"]["width_mm"] == 0.51
-    assert rows["pdn", "+3V3"]["droop_mv"] == 62
-    assert check_layout(tmp_path)["constraints"]["status"] == "manual_review"
-    before = design_revision(tmp_path), release_inputs(tmp_path)
-    manual = tmp_path / "datasheets/C82044.pdf"
-    manual.write_bytes(manual.read_bytes() + b"\n")
-    assert design_revision(tmp_path) != before[0]
-    assert release_inputs(tmp_path) != before[1]
-    changed = validate_contracts(tmp_path)
-    assert changed["status"] == "fail" and "摘要" in str(changed["issues"])
-    manual.unlink()
-    assert check_constraints(tmp_path, "electrical")["status"] == "missing"
-
-
 def test_mismatch_and_boot() -> None:
-    """方向错误、功能冲突、保留脚、启动电阻及边界漂移必须分别定位。"""
-    config = json.loads((DEMO / "contracts/constraints.json").read_bytes())
-    spec = Electrical.model_validate(config["electrical"])
-    spec.pinmux["U2.3"].resources["scl"] = "I2C0.SDA"
-    spec.pinmux["U2.8"].boot = "down"
-    spec.pinmux["U2.7"].reserved = True
-    spec.pinmux["U3.1"].functions = {"other": "in"}
-    spec.pinmux["U3.2"].functions["sensor_clock"] = "out"
-    spec.supplies[0].allowed_v = (2.5, 4.9)
-    spec.ratings[0].utilization = 0.9
-    spec.clamps[0].typical = False
-    spec.regulators[0].ambient_c = 140
-    pins = json.loads((DEMO / "contracts/pinmap.json").read_bytes())["pins"]
-    sheet: dict = {"nets": {}, "functions": {}, "components": {}}
-    for item in pins:
-        sheet["nets"].setdefault(item["net"], []).append(item["pin"])
-    for pin, cap in spec.pinmux.items():
-        sheet["functions"][pin] = cap.symbol
-    sheet["nets"]["/VBUS"].append("D1.1")
-    sheet["nets"]["/SDA"].append("R7.1")
-    sheet["nets"]["+3V3"].append("R7.2")
-    sheet["components"]["R7"] = {"value": "22k", "symbol": "Device:R"}
-    report = Report(citations=config["citations"])
-    check_electrical(spec, pins, sheet, report)
+    """分别定位复用、方向、启动电平和电气工况故障。"""
+    assignments = [
+        {"pin": f"U1.{i}", "role": "data", "net": "LINE", "direction": "out", "voltage_v": 3.3}
+        for i in range(1, 5)
+    ]
+    matrix = {
+        row["pin"]: {
+            "symbol": "IO",
+            "evidence": "limits",
+            "functions": {"data": "in"},
+            "resources": {"data": "port"},
+        }
+        for row in assignments
+    }
+    matrix["U1.1"]["boot"] = "down"
+    matrix["U1.3"]["reserved"] = True
+    matrix["U1.4"]["functions"] = {}
+    spec = Electrical.model_validate(
+        {
+            "pinmux": matrix,
+            "supplies": [
+                {
+                    "pin": "U1.1",
+                    "evidence": "limits",
+                    "actual_v": [3.2, 3.4],
+                    "allowed_v": [1.8, 3.3],
+                }
+            ],
+            "bias": [
+                {
+                    "pin": "U1.1",
+                    "evidence": "limits",
+                    "direction": "up",
+                    "rail": "VCC",
+                    "rail_v": 3.3,
+                    "resistor": "R1",
+                    "ohm": [900, 1100],
+                    "tolerance_pct": 1,
+                }
+            ],
+            "ratings": [
+                {
+                    "ref": "U1",
+                    "evidence": "limits",
+                    "unit": "V",
+                    "rating": 3.6,
+                    "worst": 3.4,
+                    "utilization": 0.9,
+                }
+            ],
+            "regulators": [
+                {
+                    "ref": "U1",
+                    "evidence": ["limits", "limits"],
+                    "input_v": 5,
+                    "output_v": 3.3,
+                    "average_a": 0.2,
+                    "peak_a": 0.5,
+                    "ambient_c": 100,
+                    "theta_ja": 100,
+                    "max_junction_c": 125,
+                }
+            ],
+            "clamps": [
+                {
+                    "protector": "U1.1",
+                    "protected": "U1.2",
+                    "evidence": ["limits", "limits"],
+                    "clamp_v": 6,
+                    "absolute_v": 5,
+                    "typical": False,
+                }
+            ],
+        }
+    )
+    sheet = {
+        "nets": {"LINE": list(matrix)},
+        "functions": dict.fromkeys(matrix, "IO"),
+        "components": {},
+    }
+    report = Report(
+        citations={
+            "limits": Citation(
+                ref="U1", page=1, section="测试", parameter="范围", quote="1.8 3.3 3.6 V"
+            )
+        }
+    )
+    check_electrical(spec, assignments, sheet, report)
     for message in (
         "冲突",
         "启动偏置",
         "保留",
-        "不支持 sensor_data",
+        "不支持 data",
         "方向",
-        "未在 vin",
         "供电范围",
         "降额",
         "钳位",
         "结温",
-        "上升时间",
-        "R8 未正确",
+        "R1 未正确",
     ):
         assert any(message in issue for issue in report.issues), message
 
@@ -242,16 +264,93 @@ def test_transient_sweep(tmp_path: Path) -> None:
     Args:
         tmp_path: 隔离仿真目录。
     """
-    folder = shutil.copytree(DEMO / "simulation", tmp_path / "simulation")
+    folder = tmp_path / "simulation"
+    folder.mkdir()
+    (folder / "transient.cir").write_text(
+        """Divider
+.param input_v=5
+.param upper=1000
+.param lower=1000
+V1 supply 0 {input_v}
+R1 supply out {upper}
+R2 out 0 {lower}
+.tran 1u 10u
+.meas tran vmin min v(out)
+.end
+""",
+        encoding="utf8",
+    )
+    write_json(
+        folder / "transient.json",
+        {
+            "metrics": {"vmin": [2, 3]},
+            "sweep": {"input_v": [4.8, 5.2], "upper": [900, 1100], "lower": [900, 1100]},
+        },
+    )
     baseline = simulate(tmp_path, "transient")
     assert baseline["status"] == "pass" and len(baseline["cases"]) == 9
-    assert baseline["extrema"]["vmin"][0] == pytest.approx(3.14, abs=0.001)
+    assert baseline["extrema"]["vmin"][0] == pytest.approx(2.16, abs=0.001)
     criteria = json.loads((folder / "transient.json").read_bytes())
-    criteria["metrics"]["vmin"][0] = 3.2
+    criteria["metrics"]["vmin"][0] = 2.4
     (folder / "transient.json").write_text(json.dumps(criteria), encoding="utf-8")
     report = simulate(tmp_path, "transient")
     assert report["status"] == "fail" and not report["cases"][0]["issues"]
     assert baseline["source_sha256"] == report["source_sha256"]
+    (folder / "transient.json").write_text('{"metrics":{"absent":[0,1]}}', encoding="utf8")
+    assert simulate(tmp_path, "transient")["status"] == "fail"
+
+
+def rc_limits() -> Limits:
+    """定义单路低通模型的输出电压和半幅延迟。
+
+    Returns:
+        电压以伏计、延迟以秒计的仿真判据。
+    """
+    return Limits.model_validate(
+        {
+            "metrics": {"out_t50": [0.00006, 0.00008], "out_v": [3.29, 3.31]},
+            "lowpass": {
+                "out": {
+                    "source": "TP1.1",
+                    "output": "U1.1",
+                    "resistor": "R1",
+                    "capacitor": "C1",
+                    "step_v": 3.3,
+                }
+            },
+        }
+    )
+
+
+@pytest.fixture
+def rc_sheet() -> dict:
+    """提供一阶阻容测试网表。
+
+    Returns:
+        包含器件标称值和各引脚网络的独立字典。
+    """
+    return {
+        "nets": {"IN": ["TP1.1", "R1.1"], "OUT": ["R1.2", "C1.1", "U1.1"], "GND": ["C1.2"]},
+        "components": {
+            "R1": {"symbol": "Device:R", "value": "1k"},
+            "C1": {"symbol": "Device:C", "value": "100n"},
+        },
+    }
+
+
+def test_lowpass_mapping(rc_sheet: dict) -> None:
+    """确认错接电容或额外负载会阻止自动建模。
+
+    Args:
+        rc_sheet: 可注入故障的阻容网表。
+    """
+    limits = rc_limits()
+    bad = limits.lowpass["out"].model_copy(update={"capacitor": "C2"})
+    with pytest.raises(ValueError, match="网络连接"):
+        lowpass_deck(rc_sheet, {"out": bad})
+    rc_sheet["nets"]["OUT"].append("R2.1")
+    with pytest.raises(ValueError, match="额外负载"):
+        lowpass_deck(rc_sheet, limits.lowpass)
 
 
 def test_invalid_sweep() -> None:
@@ -261,30 +360,32 @@ def test_invalid_sweep() -> None:
     with pytest.raises(ValueError, match="64"):
         corners(Limits(metrics={"v": (0, 1)}, sweep={"r": list(range(65))}))
     with pytest.raises(ValueError, match="位号"):
-        criteria = Limits.model_validate_json(
-            (EXAMPLES / "sampler/simulation/inputs.json").read_bytes()
-        )
+        criteria = rc_limits()
         criteria.tolerances_pct = {"R99": 1}
         corners(criteria)
 
 
-@KICAD
 @SPICE
-def test_rc_tolerance(tmp_path: Path) -> None:
-    """原生网表 RC 角点应在标称延迟两侧，阻容偏差相乘。
+def test_rc_tolerance(tmp_path: Path, rc_sheet: dict) -> None:
+    """核对公差角点的实算延迟。
 
     Args:
-        tmp_path: 隔离的四层采样板。
+        tmp_path: 隔离的仿真目录。
+        rc_sheet: 按网表导出结构组织的阻容测试数据。
     """
-    shutil.copytree(EXAMPLES / "sampler", tmp_path, dirs_exist_ok=True)
-    path = tmp_path / "simulation/inputs.json"
-    criteria = json.loads(path.read_bytes())
-    criteria["tolerances_pct"] = {"R1": 1, "C1": 5}
-    path.write_text(json.dumps(criteria), encoding="utf-8")
-    result = simulate(tmp_path, "inputs")
+    initialize(tmp_path)
+    sources(tmp_path)[0].write_text("(kicad_sch)", encoding="utf8")
+    folder = tmp_path / "simulation"
+    folder.mkdir()
+    criteria = rc_limits()
+    criteria.tolerances_pct = {"R1": 1, "C1": 5}
+    write_json(folder / "inputs.json", criteria.model_dump(mode="json"))
+    with patch("fabloom.simulation.schematic_data", return_value=rc_sheet):
+        result = simulate(tmp_path, "inputs")
     assert result["status"] == "pass", result
     assert len(result["cases"]) == 5
-    nominal = result["measurements"]["a0_t50"]
-    assert result["extrema"]["a0_t50"] == pytest.approx(
+    nominal = result["measurements"]["out_t50"]
+    assert nominal == pytest.approx(69.315e-6, rel=0.001)
+    assert result["extrema"]["out_t50"] == pytest.approx(
         [nominal * 0.99 * 0.95, nominal * 1.01 * 1.05], rel=0.001
     )

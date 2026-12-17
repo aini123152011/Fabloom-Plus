@@ -1,8 +1,0 @@
-{
-  "project": "Fabloom Climate C3 Stitch",
-  "expected_sha256": "c4072659a9803f15c84eb30fdf8017dc3d59423d0071a00a5d07872ac0496632",
-  "vias": [
-    {"net": "GND", "x": 236.2205, "y": 59.0551, "hole_diameter": 12, "diameter": 24},
-    {"net": "GND", "x": 984.2520, "y": 59.0551, "hole_diameter": 12, "diameter": 24}
-  ]
-}

@@ -5,7 +5,7 @@ description: 使用 Fabloom 原生网表和原厂引文检查供电、电平、�
 
 # 电气预算
 
-先取得 `fabloom-datasheet` 的参数记录和 `fabloom-pinmux` 的实际方向。参照 `.fabloom/examples/constraints/contracts/constraints.json` 在工程同名文件填写 `electrical`。每条规则以 `evidence` 指向相应位号的参数，输入数值保持原表单位。工况注明来源和容差。
+先取得 `fabloom-datasheet` 的参数记录和 `fabloom-pinmux` 的实际方向。在产品的 `contracts/constraints.json` 中填写 `electrical`。每条规则以 `evidence` 指向相应位号的参数，输入数值保持原表单位。工况注明来源和容差。
 
 `supplies` 对照推荐范围和含公差的电源上下限。`logic` 按方向核对保证的 VOH、VOL、VIH、VIL、驱动和总负载。`bias` 读取实接电阻，计算双向容差、上升时间和灌电流。`ratings` 填额定值、最大应力和允许使用比例。`regulators` 分开计算稳态热耗散与短时峰值。`clamps` 核对给定脉冲下的钳位和受保护脚绝对上限。
 

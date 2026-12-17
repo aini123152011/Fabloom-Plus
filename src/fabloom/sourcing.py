@@ -1,19 +1,14 @@
 """采集嘉立创物料快照，按唯一料号核算不同批量的采购成本。"""
 
-import asyncio
 import json
-import os
-from datetime import UTC, datetime
+from datetime import datetime
 from decimal import ROUND_CEILING, Decimal
 from itertools import product
 from math import prod
 from pathlib import Path
 from typing import Annotated, Any, Literal
 
-from mcp import ClientSession
-from mcp.client.streamable_http import streamablehttp_client
-from mcp.types import TextContent
-from pydantic import Field, ValidationError, model_validator
+from pydantic import Field, field_validator, model_validator
 
 from .adapters.kicad.author import Name, StrictModel
 from .checks import Constraints, PinMap, registered_constraints, verify_sources
@@ -52,6 +47,24 @@ class Offer(StrictModel):
     setup: Decimal | None = Field(default=None, ge=0)
     verified: bool = False
     source: Name
+
+    @field_validator("stock", mode="before")
+    @classmethod
+    def validate_stock(cls, value: object) -> object:
+        """拒绝把布尔库存误读为零件数，兼容旧清单中的数字字符串。
+
+        Args:
+            value: 供应商库存原值，缺货为零，未知为 None。
+
+        Returns:
+            交给整数字段继续校验的输入值。
+
+        Raises:
+            ValueError: 库存是布尔标志。
+        """
+        if isinstance(value, bool):
+            raise ValueError("库存应为件数或空值。")
+        return value
 
     @model_validator(mode="after")
     def validate_prices(self) -> "Offer":
@@ -100,94 +113,46 @@ class Catalog(StrictModel):
         return self
 
 
-async def query_parts(url: str, queries: list[str]) -> dict[str, list[dict]]:
-    """通过 JLCPCB MCP 查询公开目录，只发送器件关键词。
+def refresh_prices(project: Path, output: Path, quotes: Path | None = None) -> dict:
+    """将用户整理的立创商城报价合并到现有采购清单，独占创建新快照。
 
     Args:
-        url: Streamable HTTP 服务地址。
-        queries: 关键字或订货编号，按输入顺序查询。
+        project: 含 sourcing.json 的产品目录。
+        output: 尚不存在的报价快照路径。
+        quotes: 按采购清单格式整理的官方报价，省略时提示采集方式。
 
     Returns:
-        关键词对应的原始候选记录，包括缺货候选。
+        新报价的路径和更新的料号数量，或缺失输入的提示。
 
     Raises:
-        ValueError: 供应商查询失败或缺少结构化结果。
-    """
-    records = {}
-    async with (
-        streamablehttp_client(url) as (reader, sender, _),
-        ClientSession(reader, sender) as session,
-    ):
-        await session.initialize()
-        for query in dict.fromkeys(queries):
-            result = await session.call_tool(
-                "component_search", {"query": query, "source": "lcsc", "limit": 8}
-            )
-            if (
-                result.isError
-                or not result.content
-                or not isinstance(result.content[0], TextContent)
-            ):
-                raise ValueError(f"查询失败 {query}")
-            data = json.loads(result.content[0].text)
-            if not isinstance(data, dict) or not isinstance(data.get("results"), list):
-                raise ValueError(f"缺少查询结果 {query}")
-            if not all(isinstance(row, dict) for row in data["results"]):
-                raise ValueError(f"目录返回的器件记录无效 {query}")
-            records[query] = data["results"]
-    return records
-
-
-def refresh_prices(project: Path, output: Path) -> dict:
-    """把同型号的最新库存和目录参考价写到新文件，保留旧报价用于比较。
-
-    Args:
-        project: 带采购清单的产品根目录。
-        output: 尚不存在的报价文件路径。
-
-    Returns:
-        新报价的路径和更新的料号数量。
-
-    Raises:
-        ValueError: 服务不可用、币种不符、查询有歧义、厂商型号改变或报价无效。
+        ValueError: 币种、时间、料号、厂商或型号不符，或报价数据无效。
         FileExistsError: 目标路径已有报价文件。
     """
     catalog = Catalog.model_validate_json((project / "sourcing.json").read_bytes())
-    url = os.getenv("JLCPCB_MCP_URL")
-    if not url or catalog.currency != "USD":
-        raise ValueError("需要配置 JLCPCB_MCP_URL 并使用美元目录报价。")
-    try:
-        rows = asyncio.run(query_parts(url, list(catalog.offers)))
-    except Exception as exc:
-        raise ValueError("查询 JLCPCB MCP 失败，请核对服务连接和料号。") from exc
-    for code, offer in catalog.offers.items():
-        matches = [
-            item
-            for item in rows.get(code, [])
-            if item.get("id") == code
-            and item.get("name") == offer.mpn
-            and item.get("manufacturer") == offer.manufacturer
-        ]
-        if len(matches) != 1:
-            raise ValueError(f"无法唯一匹配 {code} {offer.mpn}")
-        item = matches[0]
-        price = item.get("price")
-        stock = item.get("stock")
-        if isinstance(price, bool) or isinstance(stock, bool):
-            raise ValueError(f"{code} 的单价或库存为布尔值。")
-        # 目录缺价时清空旧价格档，库存为零则保留，以便区分缺货和库存未知。
-        values = offer.model_dump()
-        values.update(
-            stock=stock,
-            tiers={} if price in (None, "", 0) else {1: price},
-            library=item.get("library_type") or "other",
+    if quotes is None:
+        return {
+            "status": "missing",
+            "reason": "请从 https://www.szlcsc.com/ 核实报价和库存，按 sourcing.json 格式整理后用 --quotes 指定文件。",
+        }
+    latest = Catalog.model_validate_json(quotes.read_bytes())
+    if latest.currency != catalog.currency:
+        raise ValueError("新报价与原清单的币种不同。")
+    if latest.captured.utcoffset() is None or catalog.captured.utcoffset() is None:
+        raise ValueError("请为两份报价的采集时间注明时区。")
+    if latest.captured < catalog.captured:
+        raise ValueError("新报价采集时间早于原清单。")
+    if not catalog.offers or latest.offers.keys() != catalog.offers.keys():
+        raise ValueError("新报价须完整覆盖原清单的料号且无额外料号。")
+    for code, original in catalog.offers.items():
+        offer = latest.offers[code]
+        if (offer.mpn, offer.manufacturer) != (original.mpn, original.manufacturer):
+            raise ValueError(f"{code} 的厂商或型号与原清单不符。")
+        # 位号和工程确认状态只取自产品基线。未知库存和缺失价格档保留空值。
+        catalog.offers[code] = offer.model_copy(
+            update={"refs": original.refs, "verified": original.verified}
         )
-        try:
-            catalog.offers[code] = Offer.model_validate(values)
-        except ValidationError as exc:
-            raise ValueError(f"{code} 的单价、库存或贴装库类别无效。") from exc
-    catalog.captured = datetime.now(UTC)
-    catalog.assumptions = "嘉立创 MCP 目录单价平推，包装和上料费来自原清单，实际以订单为准。"
+    catalog.captured = latest.captured
+    catalog.assumptions = latest.assumptions
     output.parent.mkdir(parents=True, exist_ok=True)
     write_json(output, catalog.model_dump(mode="json"))
     return {"path": str(output.resolve()), "updated": len(catalog.offers)}

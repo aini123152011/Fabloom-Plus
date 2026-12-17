@@ -12,12 +12,11 @@ const runtime = fileURLToPath(new URL('../runtime/', import.meta.url));
 const metadata = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
 const version = metadata.version.replace('-rc.', 'rc');
 const wheel = join(runtime, `fabloom_plus-${version}-py3-none-any.whl`);
-const requirements = join(runtime, 'requirements.txt');
 const data = process.env.FABLOOM_DATA_DIR || (windows ? (process.env.LOCALAPPDATA || homedir())
   : (process.env.XDG_DATA_HOME || join(homedir(), '.local', 'share')));
 
 /**
- * 执行安装步骤，保留标准输出给 CLI 的 JSON 和 MCP 协议。
+ * 执行安装步骤，保留标准输出给 CLI 的 JSON。
  *
  * Args:
  *     command: 可执行文件路径。
@@ -78,6 +77,7 @@ function acquire(lock) {
  *     持久化的 Python 路径，独立于 npm 临时目录和产品工程。
  */
 function ensureRuntime() {
+  const requirements = join(runtime, 'requirements.txt');
   const hash = createHash('sha256').update(readFileSync(wheel))
     .update(readFileSync(requirements)).digest('hex').slice(0, 16);
   const directory = join(data, 'Fabloom', 'runtimes', `${version}-${hash}`);
@@ -106,7 +106,7 @@ function ensureRuntime() {
       install(python, ['-I', '-m', 'pip', 'install', '--no-deps', wheel]);
       install(python, ['-I', '-m', 'pip', 'check']);
     }
-    install(python, ['-I', '-c', 'import fabloom, fabloom.cli, fabloom.mcp, sys; assert fabloom.__version__ == sys.argv[1]', version]);
+    install(python, ['-I', '-c', 'import fabloom, fabloom.cli, sys; assert fabloom.__version__ == sys.argv[1]', version]);
     writeFileSync(ready, hash, { flag: 'wx' });
     return python;
   } finally {

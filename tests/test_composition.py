@@ -10,48 +10,52 @@ import pytest
 from typer.testing import CliRunner
 
 from fabloom import checks, report
-from fabloom.adapters.kicad.read import board_data
 from fabloom.board import BoardPlan, choose_positions
 from fabloom.cli import app
 from fabloom.modules import Composition
+from fabloom.production import manufacture
 
-EXAMPLES = Path(__file__).resolve().parents[1] / "examples"
 KICAD = pytest.mark.skipif(
     not shutil.which(os.getenv("KICAD_CLI", "kicad-cli")), reason="需要 KiCad"
 )
 
 
-def test_compose(tmp_path: Path) -> None:
-    """复制两组指示电路，保留公共地并拒绝位号和网络歧义。
+def test_compose(tmp_path: Path, drawing: dict) -> None:
+    """复制两组端点，保留公共地并拒绝位号和网络歧义。
 
     Args:
+        drawing: 含局部网络的绘图计划。
         tmp_path: 组合绘图计划暂存目录。
     """
-    block = json.loads((EXAMPLES / "indicator.json").read_bytes())
+    block = drawing
+    block["parts"][0]["fields"] = {"Reference": [10, 12]}
+    block["wires"].append(["P1.2", [15, 20], "P2.2"])
+    block["nets"]["GND"] = ["P1.2", "P2.2"]
+    block["notes"] = [{"text": "测试", "at": [10, 15]}]
     refs = {part["reference"]: part["reference"] for part in block["parts"]}
     nets = {name: name for name in block["nets"]}
     second = {
-        "block": "indicator",
+        "block": "pair",
         "offset": [0, 101.6],
         "refs": {name: name + "0" for name in refs},
         "nets": {name: name + "_2" if name.startswith("/") else name for name in nets},
     }
     data = {
-        "blocks": {"indicator": block},
-        "instances": [{"block": "indicator", "refs": refs, "nets": nets}, second],
+        "blocks": {"pair": block},
+        "instances": [{"block": "pair", "refs": refs, "nets": nets}, second],
     }
     plan = tmp_path / "drawing.json"
     plan.write_text(json.dumps(data), encoding="utf8")
     result = CliRunner().invoke(app, ["compose", str(plan)])
     assert result.exit_code == 0, result.output
     drawing = json.loads(result.stdout)["drawing"]
-    assert len(drawing["parts"]) == 18 and len(drawing["nets"]["GND"]) == 6
-    assert drawing["labels"]["IN_A_2"] == [[64.77, 151.13]]
-    assert drawing["parts"][9]["fields"]["Reference"] == [53.34, 140.97]
-    assert drawing["wires"][7] == ["TP10.1", [64.77, 151.13], "R10.1"]
-    assert drawing["notes"][3]["at"] == [48.26, 124.46]
+    assert len(drawing["parts"]) == 4 and len(drawing["nets"]["GND"]) == 4
+    assert drawing["labels"]["LINK_2"] == [[50.8, 152.4]]
+    assert drawing["parts"][2]["fields"]["Reference"] == [10, 113.6]
+    assert drawing["wires"][3] == ["P10.2", [15, 121.6], "P20.2"]
+    assert drawing["notes"][1]["at"] == [10, 116.6]
     invalid = Composition.model_validate(data)
-    invalid.instances[1].refs["R1"] = "R1"
+    invalid.instances[1].refs["P1"] = "P1"
     with pytest.raises(ValueError, match="位号重复"):
         invalid.expand()
     invalid = Composition.model_validate(data)
@@ -67,43 +71,58 @@ def test_compose(tmp_path: Path) -> None:
 
 
 def test_placement_search() -> None:
-    """从已保存的空板读取焊盘，核对旋转、越界、锚点与组合上限。"""
-    product = EXAMPLES / "indicator"
-    source = product / "audit/snapshots/20261214T153202Z-7b6e5604/hardware/indicator.kicad_pcb"
-    board = board_data(source)
-    size = checks.Mechanical.model_validate_json(
-        (product / "contracts/mechanical.json").read_bytes()
+    """以两枚焊盘核对候选位置、越界、锚点与组合上限。"""
+    board = {
+        "footprints": {"P1": {"at": [0, 0]}, "P2": {"at": [0, 0]}},
+        "pads": {"P1.1": "X", "P2.1": "X"},
+        "pad_centers_mm": {"P1.1": [[0, 0]], "P2.1": [[0, 0]]},
+        "tracks": [],
+        "zones": [],
+        "vias": [],
+        "mechanical": None,
+    }
+    size = checks.Mechanical.model_validate(
+        {"width_mm": 20, "height_mm": 10, "anchors": {"P1": {"x_mm": 2.5, "y_mm": 5}}}
     )
-    plan = BoardPlan.model_validate_json((EXAMPLES / "indicator-board.json").read_bytes())
+    plan = BoardPlan.model_validate(
+        {
+            "create": True,
+            "place": {"P1": {"at": [2.5, 5]}, "P2": {"at": [6, 0], "relative_to": "P1"}},
+            "traces": [{"net": "X", "nodes": ["P1.1", "P2.1"]}],
+        }
+    )
     original, detail = choose_positions(plan, board, size)
     assert detail == {}
-    plan.place["TP1"].alternatives = [(4, 5)]
-    plan.place["D1"].at = (6, 2)
-    plan.place["D1"].alternatives = [(6, 0), (30, 0), (0, 0)]
+    plan.place["P1"].alternatives = [(4, 5)]
+    plan.place["P2"].at = (6, 2)
+    plan.place["P2"].alternatives = [(6, 0), (30, 0), (0, 0)]
     best, detail = choose_positions(plan, board, size)
     assert detail["combinations"] == 8 and best == original
-    assert plan.place["D1"].at == (6, 2)
-    plan.place["TP1"].at = (4, 5)
+    assert plan.place["P2"].at == (6, 2)
+    plan.place["P1"].at = (4, 5)
     with pytest.raises(ValueError, match="固定锚点"):
         choose_positions(plan, board, size)
-    plan.place["TP1"].at = (2.5, 5)
-    plan.place["D1"].alternatives = [(x, 0) for x in range(128)]
+    plan.place["P1"].at = (2.5, 5)
+    plan.place["P2"].alternatives = [(x, 0) for x in range(128)]
     with pytest.raises(ValueError, match="256"):
         choose_positions(plan, board, size)
 
 
 @KICAD
-def test_report_and_revision(tmp_path: Path) -> None:
+def test_report_and_revision(tmp_path: Path, product: Path, qualification: Path) -> None:
     """验证报告使用实际器件坐标，契约变化后隐藏过期装配清单。
 
     Args:
-        tmp_path: 隔离的参考工程和报告目录。
+        tmp_path: 独立报告目录。
+        product: 临时原生工程。
+        qualification: 实测判据所在目录。
     """
-    root = tmp_path / "indicator"
-    shutil.copytree(EXAMPLES / "indicator", root)
+    root = product
+    shutil.copyfile(qualification / "qualification.json", root / "qualification.json")
+    manufacture(root, root / "production")
     output = tmp_path / "review.html"
     result = CliRunner().invoke(app, ["report", str(root), str(output)])
-    assert result.exit_code == 2 and json.loads(result.stdout)["assembly_count"] == 4
+    assert result.exit_code == 2 and json.loads(result.stdout)["assembly_count"] == 2
     with pytest.raises(FileExistsError):
         report.review_report(root, output)
     with pytest.raises(ValueError, match="验收输入"):

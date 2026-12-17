@@ -31,8 +31,6 @@ def choose_agents(root: Path, installed: set[str], dry_run: bool) -> list[str]:
         label = agent.name
         if key in detected:
             label += "  · 已检测"
-        if not agent.config:
-            label += "  · MCP 需手动导入"
         choices.append((key, label))
     menu = CheckboxList(
         choices, default_values=[key for key in available if key in detected], select_character="x"

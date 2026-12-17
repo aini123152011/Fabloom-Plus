@@ -221,11 +221,8 @@ def render(
 
 
 skills = typer.Typer(no_args_is_help=True)
-mcp = typer.Typer(no_args_is_help=True)
 app.add_typer(skills, name="skills", help="检查工作区技能。")
-app.add_typer(mcp, name="mcp", help="检查工作区 MCP 服务。")
 command("list", workspace.skills_list, skills)
-command("status", workspace.mcp_status, mcp)
 command("agents", workspace.list_agents)
 command("setup", setup_workspace)
 command("update", workspace.update)

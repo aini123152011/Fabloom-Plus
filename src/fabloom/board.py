@@ -354,7 +354,7 @@ def revise_board(project: Path, plan: Path, output: Path) -> dict[str, Any]:
             "easyeda",
             ".fabloom.lock",
             "__pycache__",
-            ".mcp-backups",
+            "*-backups",
             "*.kicad_prl",
             "*.lck",
             "*.stl",

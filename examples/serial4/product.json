@@ -1,7 +1,0 @@
-{
-  "name": "serial4",
-  "version": "0.1.0",
-  "eda": "kicad",
-  "modules": ["hardware", "simulation", "firmware"],
-  "pending": ["核对服务器接口电平和线序，试装模块，完成四路满载、断线重连、掉电、ESD 和屏幕实测"]
-}

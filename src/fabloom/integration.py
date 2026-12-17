@@ -1,19 +1,16 @@
 """检查本地开发环境并为指定的工作区安装 Agent Skills。"""
 
-import asyncio
+import json
 import platform
 import shutil
-import sys
+import subprocess
 from pathlib import Path
 from typing import Literal
 
-from mcp import ClientSession, StdioServerParameters
-from mcp.client.stdio import stdio_client
-
 from . import __version__
+from .adapters.easyeda import INSTALL as EASYEDA_INSTALL
+from .adapters.kicad import INSTALL as KICAD_INSTALL
 from .adapters.kicad import executable, run
-from .adapters.kicad.author import connection
-from .agents import MCP_ARGS
 
 
 def skill_root() -> Path:
@@ -64,93 +61,56 @@ def install_skills(workspace: Path) -> dict:
     return install_skill_files(workspace)
 
 
-async def probe(server: Path | None) -> dict:
-    """连接本机 KiCad 服务并读取能力清单。
+def doctor(profile: Literal["core", "kicad", "easyeda", "lceda"] = "core") -> dict:
+    """检查内置技能与规则，按需诊断用户安装的官方命令行工具。
 
     Args:
-        server: 可选的服务脚本路径。
+        profile: core 只检查工作台，kicad 检查 KiCad 10，easyeda 或 lceda 检查嘉立创专业版。
 
     Returns:
-        服务器标识、版本以及绘图工具的可用性。
+        诊断状态、工具路径及缺失时的官方安装指引。宿主连接状态单独报告。
     """
-    async with connection(server) as (_, capabilities):
-        return capabilities
+    from .checks import get_design_rules
 
-
-async def probe_core() -> dict:
-    """从当前解释器独立启动 Fabloom stdio 并验证实际业务调用。
-
-    Returns:
-        服务名、实际工具数量和只读调用结果。
-
-    Raises:
-        ValueError: 协议握手失败、工具缺失或只读调用无效。
-    """
-    params = StdioServerParameters(command=sys.executable, args=MCP_ARGS)
-    try:
-        async with (
-            asyncio.timeout(30),
-            stdio_client(params) as streams,
-            ClientSession(*streams) as session,
-        ):
-            info = await session.initialize()
-            tools = {tool.name for tool in (await session.list_tools()).tools}
-            reply = await session.call_tool("get_design_rules", {"stage": "pcb"})
-            if (
-                info.serverInfo.name != "fabloom"
-                or reply.isError
-                or not reply.structuredContent
-                or not {
-                    "inspect_design",
-                    "assess_product",
-                    "get_design_rules",
-                    "check_constraints",
-                    "search_datasheets",
-                    "extract_datasheet",
-                }
-                <= tools
-            ):
-                raise ValueError("服务标识、工具或规则调用无效。")
-            return {"status": "pass", "server": info.serverInfo.name, "tools": len(tools)}
-    except Exception as exc:
-        raise ValueError(f"Fabloom MCP 自检失败，{exc}") from exc
-
-
-def doctor(server: Path | None = None, profile: Literal["core", "kicad"] = "kicad") -> dict:
-    """诊断命令行工具及 MCP 接入条件。
-
-    Args:
-        server: 可选的 KiCad MCP 入口。
-        profile: 默认检查 KiCad 绘图能力，core 只要求内置技能和 Fabloom 服务可用。
-
-    Returns:
-        实测版本、可用技能、工具清单及缺失项。
-    """
+    rules = get_design_rules(stage="pcb")["rules"]
     result: dict = {
         "fabloom": __version__,
         "python": platform.python_version(),
         "profile": profile,
         "uv": shutil.which("uv"),
         "node": shutil.which("node"),
-        "easyeda": shutil.which("easyeda"),
-        "skills": sorted(p.parent.name for p in skill_root().glob("*/SKILL.md")),
+        "skills": sorted(p.parent.name for p in skill_root().glob("fabloom-*/SKILL.md")),
         "ngspice": shutil.which("ngspice"),
+        "rules": len(rules) if isinstance(rules, list) else 0,
         "status": "pass",
     }
-    try:
-        result["fabloom_mcp"] = asyncio.run(probe_core())
-    except ValueError as exc:
-        result["fabloom_mcp"] = {"status": "missing", "reason": str(exc)}
-    if not result["skills"] or result["fabloom_mcp"]["status"] != "pass":
-        result["status"] = "missing"
+    if not result["skills"] or not result["rules"]:
+        result.update(status="missing", reason="请重新安装 Fabloom，补齐技能及工程规则。")
     if profile == "core":
         return result
     try:
-        result["cli"] = str(executable())
-        result["kicad"] = run("version")
-        result["mcp"] = asyncio.run(probe(server))
-        if result["mcp"]["missing"] or not result["kicad"].startswith("10."):
-            result["status"] = "missing"
-    except (ValueError, OSError) as exc:
+        if profile == "kicad":
+            result["cli"] = str(executable())
+            result["kicad"] = run("version")
+            if not result["kicad"].startswith("10."):
+                raise ValueError(f"检测到 KiCad {result['kicad']}。{KICAD_INSTALL}")
+        else:
+            cli = shutil.which("lceda-pro")
+            if not cli:
+                raise ValueError(f"找不到 lceda-pro。{EASYEDA_INSTALL}")
+            result["cli"] = cli
+            response = subprocess.run([cli, "doctor"], capture_output=True, timeout=15)
+            if response.returncode:
+                raise ValueError("lceda-pro doctor 执行失败，请检查官方 CLI 安装。")
+            data = json.loads(response.stdout)
+            value = data.get("value") if isinstance(data, dict) and data.get("ok") is True else None
+            if not isinstance(value, dict) or not isinstance(value.get("connected"), bool):
+                raise ValueError("lceda-pro doctor 未返回有效的宿主连接状态。")
+            result["connected"] = value["connected"]
+            if not value["connected"]:
+                result["hint"] = (
+                    "官方 CLI 已安装。需要操作编辑器时请启动嘉立创 EDA 专业版，再执行 lceda-pro doctor。"
+                )
+    except (ValueError, OSError, subprocess.TimeoutExpired) as exc:
         result.update(status="missing", reason=str(exc))
     return result

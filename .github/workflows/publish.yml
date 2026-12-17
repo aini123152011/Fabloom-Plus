@@ -92,7 +92,7 @@ jobs:
         with:
           name: fabloom-packages
           path: dist
-      - name: 从独立目录安装实包并检查 Agent 与 MCP
+      - name: 从独立目录安装实包并验证多客户端技能安装
         shell: bash
         env:
           FABLOOM_DATA_DIR: ${{ runner.temp }}/fabloom-data
@@ -109,11 +109,15 @@ jobs:
           [[ $("$cli" --version | tr -d '\r') == "${VERSION/-rc./rc}" ]]
           "$cli" doctor --profile core
           "$cli" setup workspace --zcode --codex
-          "$cli" mcp status workspace > status.json
-          node -e 'const {clients, mcp} = require("./status.json");
-            if (mcp.status !== "pass" || clients.codex !== "configured" || clients.zcode !== "configured") {
-              throw new Error("请检查 MCP 握手和两个客户端的配置");
-            }'
+          "$cli" status workspace
+          test ! -e workspace/.codex/config.toml
+          test ! -e workspace/.zcode/config.json
+          test -f workspace/.agents/skills/fabloom-design/SKILL.md
+          test -f workspace/.zcode/skills/fabloom-design/SKILL.md
+          "$cli" rules --stage pcb
+          "$cli" update workspace
+          "$cli" uninstall workspace
+          test ! -e workspace/.fabloom/manifest.json
 
   release:
     needs: [build, test]
@@ -144,7 +148,7 @@ jobs:
             if [[ $CHANNEL == rc ]]; then flags+=(--prerelease); fi
             gh release create "$GITHUB_REF_NAME" --verify-tag "${flags[@]}" \
               --title "Fabloom-Plus $GITHUB_REF_NAME" \
-              --notes '软件发行包包含 npm 安装器、Python wheel 与 SHA-256 清单。下载 .tgz 后运行 `npm install -g ./文件名.tgz` 和 `fabloom init`。Climate C3 样板实测待完成。' \
+              --notes '软件发行包包含 npm 安装器、Python wheel 与 SHA-256 清单。下载 .tgz 后运行 `npm install -g ./文件名.tgz` 和 `fabloom init`。' \
               *.tgz *.whl SHA256SUMS
           fi
           echo "digest=$(sha256sum SHA256SUMS | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"

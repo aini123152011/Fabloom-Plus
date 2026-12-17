@@ -1,14 +1,18 @@
-"""通过 easyeda-agent 读取嘉立创专业版页面并与独立预期逐脚比对。"""
+"""只读核对嘉立创 EDA 专业版导出的制造网表和工程归档。"""
 
 import json
-import shutil
-import subprocess
+from collections import defaultdict
 from pathlib import Path
 from typing import Any
+from zipfile import BadZipFile, ZipFile
 
 from pydantic import Field
 
 from .kicad.author import Name, StrictModel
+
+INSTALL = (
+    "请从 https://pro.lceda.cn/ 安装嘉立创 EDA 专业版，使用官方 CLI 时将 lceda-pro 加入 PATH。"
+)
 
 
 class Page(StrictModel):
@@ -31,86 +35,12 @@ class Page(StrictModel):
     pins: dict[Name, Name | None] = Field(min_length=1)
 
 
-def run_agent(*args: str) -> bytes:
-    """执行一次专业版命令，写入结果不确定时禁止重放。
-
-    Args:
-        *args: 逐项传入的原生命令和参数。
-
-    Returns:
-        连接器原始输出，导出和文档操作可能返回纯文本。
-
-    Raises:
-        ValueError: 工具缺失、超时或返回非零退出码。
-    """
-    cli = shutil.which("easyeda")
-    if not cli:
-        raise ValueError("找不到 easyeda-agent 命令。")
-    try:
-        response = subprocess.run([cli, *args], capture_output=True, timeout=90)
-    except (OSError, subprocess.TimeoutExpired) as exc:
-        raise ValueError(f"嘉立创操作无回执 {args[:2]}，请检查宿主现场。") from exc
-    if response.returncode:
-        reason = (response.stderr or response.stdout).decode("utf8", errors="replace")[:500]
-        raise ValueError(f"嘉立创操作失败 {args[:2]} {reason}")
-    return response.stdout
-
-
-def request(page: Page | None, *args: str) -> dict:
-    """请求工程级命令或绑定到确切页面的类型化命令。
-
-    Args:
-        page: 目标工程和文档信息。
-        *args: CLI 子命令和逐项参数。
-
-    Returns:
-        已检查成功标志的原生结果对象。
-
-    Raises:
-        ValueError: 工具缺失、超时、连接失败或响应无效。
-    """
-    location = (
-        ["--project", page.project_uuid or page.project, "--doc", page.document] if page else []
-    )
-    try:
-        data = json.loads(run_agent(*args, *location))
-    except (json.JSONDecodeError, UnicodeDecodeError) as exc:
-        raise ValueError("嘉立创专业版响应超时或返回了非 JSON 文本。") from exc
-    if not isinstance(data, dict):
-        raise ValueError("嘉立创响应必须是带有操作状态的对象。")
-    context = data.get("context") or {}
-    if (
-        page
-        and page.project_uuid
-        and context.get("projectUuid", page.project_uuid) != page.project_uuid
-    ):
-        raise ValueError("专业版返回了其他工程的结果，请核对工程编号。")
-    if page and context.get("documentUuid", page.document) != page.document:
-        raise ValueError("专业版返回了其他文档的结果，请重新选择目标页面。")
-    if data.get("ok") is not True or not isinstance(data.get("result"), dict):
-        raise ValueError(f"嘉立创操作未成功 {data.get('error', args[:2])}")
-    return data["result"]
-
-
-def invoke(page: Page, *args: str) -> dict:
-    """执行具有工程和文档双重定位的命令。
-
-    Args:
-        page: 目标原生文档。
-        *args: 连接器命令与参数。
-
-    Returns:
-        已核对响应作用域的结果。
-    """
-    return request(page, *args)
-
-
 def compare_page(page: Page, actual: dict) -> dict[str, Any]:
     """核验原生制造网表，保留多余、缺失和接错的精确位置。
 
     Args:
         page: 以嘉立创官方库编号表达的独立验收清单。
-        actual: `sch read` 的实际结果。
+        actual: 专业版导出的制造网表。
 
     Returns:
         器件数、引脚数、异常位号和网络差异。
@@ -220,62 +150,251 @@ def compare_board(page: Page, schematic: dict, board: dict) -> dict[str, Any]:
     }
 
 
-def easyeda_check(manifest: Path) -> dict[str, Any]:
-    """回读指定专业版原理图、核对网表并运行原生 DRC。
+def read_netlist(path: Path, page: Page) -> dict:
+    """将专业版导出的 ENET 2.0 制造网表转换为引脚清单。
 
     Args:
-        manifest: 含项目、文档、器件和引脚契约的 JSON 文件。
+        path: 官方编辑器导出的 .enet 文件。
+        page: 独立验收清单，提供可选的工程编号。
 
     Returns:
-        真实连接、原生检查和几何检查的综合结果。
+        带实例编号、料号和实际网络的器件清单。
+
+    Raises:
+        ValueError: 网表版本、工程、实例编号或引脚数据异常。
+    """
+    data = json.loads(path.read_text(encoding="utf-8-sig"))
+    if not isinstance(data, dict) or data.get("version") != "2.0.0":
+        raise ValueError("请从嘉立创 EDA 专业版导出 ENET 2.0 制造网表。")
+    if page.project_uuid and data.get("projectId") != page.project_uuid:
+        raise ValueError("制造网表与清单的工程编号不符。")
+    parts = []
+    try:
+        for uid, component in data["components"].items():
+            props = component["props"]
+            if not uid or props["Unique ID"] != uid:
+                raise ValueError("网表实例编号不符。")
+            pins = []
+            for number, pin in component["pinInfoMap"].items():
+                if not number or pin["number"] != number or not isinstance(pin["net"], str):
+                    raise ValueError(f"{uid} 的引脚号或网络无效。")
+                pins.append({"number": number, "net": pin["net"]})
+            parts.append(
+                {
+                    "componentType": "part",
+                    "uniqueId": uid,
+                    "designator": props["Designator"],
+                    "supplierId": props.get("Supplier Part"),
+                    "pins": pins,
+                }
+            )
+    except (KeyError, TypeError, AttributeError) as exc:
+        raise ValueError("制造网表缺少原生器件属性或引脚数据。") from exc
+    return {"components": parts, "netlistAvailable": True}
+
+
+def read_archive(path: Path, page: Page) -> dict[str, dict]:
+    """读取专业版归档中指定页面的器件属性、焊盘、文字和过孔。
+
+    Args:
+        path: 在官方编辑器保存并导出的 .epro2 归档。
+        page: 目标原理图页和可选 PCB 的编号。
+
+    Returns:
+        按原生类型和图元编号组织的记录及器件库订货编号。
+
+    Raises:
+        ValueError: 工程归档损坏、文档不唯一或记录格式不受支持。
+    """
+    targets = {"SCH_PAGE": page.document}
+    if page.board:
+        targets["PCB"] = page.board
+    found: set[str] = set()
+    records: dict[str, dict] = defaultdict(dict)
+    try:
+        with ZipFile(path) as files:
+            entries = [name for name in files.namelist() if name.endswith(".epru")]
+            if len(entries) != 1 or not json.loads(files.read("project2.json"))["title"]:
+                raise ValueError("需要导出包含单个工程的专业版归档。")
+            kind = uid = ""
+            with files.open(entries[0]) as stream:
+                for line in stream:
+                    if not line.strip():
+                        continue
+                    key, separator, tail = line.decode("utf-8-sig").strip().partition("||")
+                    if not separator:
+                        raise ValueError("归档记录缺少字段分隔符。")
+                    header = json.loads(key)
+                    tag = header["type"]
+                    payload = tail.removesuffix("|")
+                    if tag == "DOCHEAD":
+                        document = json.loads(payload)
+                        kind, uid = document["docType"], document["uuid"]
+                        if kind in targets and targets[kind] == uid:
+                            if kind in found:
+                                raise ValueError(f"归档中的 {kind} 文档编号重复。")
+                            found.add(kind)
+                    elif kind == "DEVICE" and tag == "META" and payload:
+                        records["devices"][uid] = (
+                            json.loads(payload).get("attributes", {}).get("Supplier Part")
+                        )
+                    elif (
+                        kind in targets
+                        and targets[kind] == uid
+                        and tag in {"ATTR", "COMPONENT", "PAD_NET", "TEXT", "STRING", "VIA"}
+                    ):
+                        identifier = header["id"]
+                        bucket = records[f"{kind}.{tag}"]
+                        # 空载荷是已删除图元，末条记录允许省略结束分隔符。
+                        if not payload:
+                            bucket.pop(identifier, None)
+                            continue
+                        row = json.loads(payload)
+                        if (
+                            not isinstance(row, dict)
+                            or not isinstance(identifier, str)
+                            or not identifier
+                        ):
+                            raise ValueError(f"无效的 {tag} 记录。")
+                        bucket[identifier] = row
+    except (
+        BadZipFile,
+        KeyError,
+        IndexError,
+        AttributeError,
+        TypeError,
+        json.JSONDecodeError,
+    ) as exc:
+        raise ValueError("专业版归档损坏或原生字段不完整。") from exc
+    if targets.keys() != found:
+        raise ValueError("归档与清单中的原理图页或 PCB 编号不符。")
+    return records
+
+
+def archive_components(records: dict[str, dict], kind: str) -> dict:
+    """合并归档中指定文档的器件属性，保留每个同号焊盘的网络。
+
+    Args:
+        records: 已定位的原生记录。
+        kind: SCH_PAGE 或 PCB。
+
+    Returns:
+        供实例比对使用的原理图器件或封装清单。
+
+    Raises:
+        ValueError: 焊盘缺少父器件、图元字段缺失或位号重复。
+    """
+    attributes: dict[str, dict] = defaultdict(dict)
+    pads: dict[str, list[dict]] = defaultdict(list)
+    parts = []
+    refs: set[str] = set()
+    try:
+        for attr in records[f"{kind}.ATTR"].values():
+            attributes[attr["parentId"]][attr["key"]] = attr["value"]
+        if kind == "PCB":
+            for key, row in records["PCB.PAD_NET"].items():
+                tag, parent, number, identifier = json.loads(key)
+                if tag != "PAD_NET" or parent not in records["PCB.COMPONENT"]:
+                    raise ValueError("归档含未绑定到器件的焊盘。")
+                pads[parent].append(
+                    {"padNumber": number, "net": row["padNet"], "primitiveId": identifier}
+                )
+        for key, obj in records[f"{kind}.COMPONENT"].items():
+            props = attributes[key]
+            ref = props.get("Designator")
+            if kind == "SCH_PAGE" and not ref and not props.get("Supplier Part"):
+                continue
+            if not ref or ref in refs:
+                raise ValueError(f"归档中 {kind} 位号缺失或重复 {ref}")
+            refs.add(ref)
+            parts.append(
+                {
+                    "designator": ref,
+                    "componentType": "part",
+                    "supplierId": props.get("Supplier Part")
+                    or records["devices"].get(props.get("Device")),
+                    "uniqueId": props.get("Unique ID") or obj["attrs"].get("Unique ID"),
+                    "pads": pads[key],
+                }
+            )
+    except (KeyError, AttributeError, TypeError) as exc:
+        raise ValueError("归档缺少器件属性或焊盘网络。") from exc
+    return {"components": parts}
+
+
+def check_archive(page: Page, records: dict[str, dict], sheet: dict | None = None) -> dict:
+    """检查归档位号和实例一致性，显式标记仍需在官方编辑器执行的检查。
+
+    Args:
+        page: 逐脚验收预期。
+        records: 已定位的文档记录。
+        sheet: 可选的独立制造网表，省略时仅验证器件与 PCB。
+
+    Returns:
+        归档检查结果和待复核的官方编辑器操作。
+    """
+    actual = archive_components(records, "SCH_PAGE")
+    refs = {part["designator"]: part["supplierId"] for part in actual["components"]}
+    issues = [
+        ref
+        for ref in sorted(refs.keys() | page.components.keys())
+        if refs.get(ref) != page.components.get(ref) or ref not in page.components
+    ]
+    if sheet is not None:
+        instances = {part["designator"]: part["uniqueId"] for part in actual["components"]}
+        issues.extend(
+            part["designator"]
+            for part in sheet["components"]
+            if instances.get(part["designator"]) != part["uniqueId"]
+        )
+    result: dict = {
+        "status": "fail" if issues else "manual_review",
+        "components": len(refs),
+        "issues": issues,
+        "drc": {"status": "missing"},
+        "manual_review": ["请在官方编辑器执行原生规则检查，逐项复核警告和图面。"],
+    }
+    if page.board:
+        board = compare_board(page, actual, archive_components(records, "PCB"))
+        result["board"] = board
+        if board["status"] != "pass":
+            result["status"] = board["status"]
+    return result
+
+
+def easyeda_check(
+    manifest: Path, netlist: Path | None = None, archive: Path | None = None
+) -> dict[str, Any]:
+    """对照专业版导出的原生网表、工程归档与独立清单，逐脚核验。
+
+    Args:
+        manifest: 工程、文档、器件和引脚验收清单。
+        netlist: 专业版导出的 ENET 2.0 网表。
+        archive: 同次保存的 .epro2 工程，验收 PCB 时必需。
+
+    Returns:
+        器件与引脚差异、逐焊盘检查和原生检查待办。
     """
     target = Page.model_validate_json(manifest.read_bytes())
-    # 宿主先通过 sch read 切换到目标页，document.current 只报告当前前台文档。
-    actual = invoke(target, "sch", "read")
-    if target.project_uuid:
-        current = invoke(target, "call", "document.current")
-        if (
-            current.get("parentProjectUuid") != target.project_uuid
-            or current.get("uuid") != target.document
-        ):
-            raise ValueError("当前原理图与指定的工程和页面不符。")
+    if netlist is None or (target.board and archive is None):
+        return {
+            "status": "missing",
+            "install": INSTALL,
+            "reason": "请在官方编辑器保存工程，导出 --netlist 文件.enet，核验 PCB 时同时提供 --archive 工程.epro2。",
+        }
+    actual = read_netlist(netlist, target)
     result = compare_page(target, actual)
-    drc = invoke(target, "sch", "drc", "--json")
-    result["drc"] = drc
-    result["geometry"] = actual.get("check", {})
-    if result["status"] == "pass" and (
-        drc.get("passed") is not True or result["geometry"].get("passed") is not True
-    ):
-        result["status"] = "fail"
-    if target.board and result["status"] != "missing":
-        locator = target.model_copy(update={"document": target.board})
-        parts = invoke(
-            locator,
-            "call",
-            "pcb.components.list",
-            "--payload",
-            json.dumps({"includePads": True, "includeBBox": True}),
-        )
-        pcb = compare_board(target, actual, parts)
-        current = invoke(locator, "call", "document.current")
-        pcb["document"] = current.get("uuid")
-        pcb["drc"] = invoke(locator, "call", "pcb.drc.check")
-        result["board"] = pcb
-        if (
-            pcb["drc"].get("passed") is not True
-            or current.get("documentType") != "pcb"
-            or pcb["document"] != target.board
-            or (target.project_uuid and current.get("parentProjectUuid") != target.project_uuid)
-            or pcb["drc"].get("binding", {}).get("pcbUuid", target.board) != target.board
-        ):
+    if archive:
+        review = check_archive(target, read_archive(archive, target), actual)
+        result["issues"].extend(review.pop("issues"))
+        review.pop("components")
+        result.update(review)
+        if result["issues"]:
             result["status"] = "fail"
-        elif result["status"] == "pass":
-            result["status"] = pcb["status"]
-    # 宿主的非严格模式允许带警告通过。保留原生结果，并将未决项交给审图者。
-    summary = drc.get("summary", {})
-    if summary.get("error") or summary.get("fatal"):
-        result["status"] = "fail"
-    elif result["status"] == "pass" and (summary.get("warn") or summary.get("unknown")):
-        result["status"] = "manual_review"
-        result["manual_review"] = ["原理图检查含警告或未知项，请逐项复核 drc.violations。"]
+    elif result["status"] == "pass":
+        result.update(
+            status="manual_review",
+            drc={"status": "missing"},
+            manual_review=["请在官方编辑器复核原生检查和图面。"],
+        )
     return result

@@ -1,12 +1,10 @@
-"""在嘉立创专业版独立副本中改版，保存重载并核查原生图元。"""
+"""按改版计划只读核查嘉立创专业版导出的基线和候选工程。"""
 
-import json
 import math
 import shutil
-import time
+import tempfile
 from pathlib import Path
 from typing import Any
-from uuid import uuid4
 from zipfile import BadZipFile, ZipFile
 
 import resvg_py
@@ -14,10 +12,10 @@ from gerbonara import LayerStack
 from gerbonara.utils import MM
 from pydantic import Field, model_validator
 
-from .adapters.easyeda import Page, easyeda_check, invoke, request, run_agent
+from .adapters.easyeda import INSTALL, Page, check_archive, read_archive
 from .adapters.kicad.author import Name, StrictModel
 from .adapters.kicad.read import digest
-from .project import write_json, writer
+from .project import publish_directory, write_json
 
 
 class Move(StrictModel):
@@ -73,7 +71,7 @@ class Revision(StrictModel):
         project: 独立副本的名称前缀。
         schematic: 原理图自由文字位置。
         silk: 板面丝印位置。
-        vias: 新增的通孔，按计划顺序逐孔写入。
+        vias: 新增的通孔，按网络、坐标与几何尺寸验收。
         expected_sha256: 可选的基线归档指纹。
     """
 
@@ -123,56 +121,13 @@ def verify_archive(path: Path) -> None:
         raise ValueError("专业版归档损坏。") from exc
 
 
-def check_document(page: Page) -> None:
-    """确认当前页面和父工程同时匹配导入副本。
-
-    Args:
-        page: 本次操作使用的工程和文档标识。
-
-    Raises:
-        ValueError: 当前文档属于其他工程或页面。
-    """
-    current = invoke(page, "call", "document.current")
-    if (
-        current.get("parentProjectUuid") != page.project_uuid
-        or current.get("uuid") != page.document
-    ):
-        raise ValueError("工程或文档绑定不符。")
-
-
-def bound_texts(page: Page, kind: str) -> dict[str, dict]:
-    """定位原生文档并读取全部自由文字或丝印。
-
-    Args:
-        page: 绑定到新工程的原生页面。
-        kind: schematic 或 pcb。
-
-    Returns:
-        图元编号到原始属性的映射。
-
-    Raises:
-        ValueError: 工程或文档不符、图元重复或枚举不完整。
-    """
-    action = "schematic.text.list" if kind == "schematic" else "pcb.silk.list"
-    response = invoke(page, "call", action)
-    check_document(page)
-    texts = {row["primitiveId"]: row for row in response["texts"]}
-    if (
-        len(texts) != len(response["texts"])
-        or len(texts) != response.get("count")
-        or response.get("partial")
-    ):
-        raise ValueError(f"{kind} 文字枚举不完整。")
-    return texts
-
-
 def verify_moves(texts: dict[str, dict], moves: dict[str, Move], saved: bool) -> None:
     """按图元真实编号逐项核对文字和位置。
 
     Args:
         texts: 实际原生图元属性。
         moves: 本次改版计划。
-        saved: 重载后核对目标位置，写入前核对原位置。
+        saved: 候选归档核对目标位置，基线归档核对原位置。
 
     Raises:
         ValueError: 图元缺失、文字变化或位置超出原生舍入误差。
@@ -187,42 +142,12 @@ def verify_moves(texts: dict[str, dict], moves: dict[str, Move], saved: bool) ->
             raise ValueError(f"图元 {key} 文字或位置与计划不符，预期 {point}。")
 
 
-def read_vias(page: Page, path: Path) -> dict[str, dict]:
-    """以原生精度枚举过孔，拒绝用显示网格的舍入值复验尺寸。
-
-    Args:
-        page: 已定位的 PCB 副本。
-        path: 原始清单的证据路径。
-
-    Returns:
-        按原生编号索引的完整过孔属性。
-
-    Raises:
-        ValueError: 清单不完整、精度降级或图元身份不唯一。
-    """
-    response = invoke(page, "call", "pcb.via.list", "--payload", '{"precise":true}')
-    write_json(path, response)
-    check_document(page)
-    rows = response["vias"]
-    vias = {row["primitiveId"]: row for row in rows}
-    if (
-        len(vias) != len(rows)
-        or len(rows) != response.get("count")
-        or response.get("partial")
-        or response.get("preciseFallbacks")
-        or response.get("precision") != "exact"
-        or any(not key for key in vias)
-    ):
-        raise ValueError("无法精确获取完整的 PCB 过孔清单。")
-    return vias
-
-
 def verify_via(actual: dict, expected: dict) -> None:
     """比对网络、坐标、孔径和铜环外径，容差为原生坐标末位的两倍。
 
     Args:
-        actual: 写入回执或重载后的过孔属性。
-        expected: 原始清单或新增过孔的写入参数。
+        actual: 候选工程的过孔属性。
+        expected: 原始清单或新增过孔的预期参数。
 
     Raises:
         ValueError: 网络、锁定状态或任一几何量超差。
@@ -238,103 +163,6 @@ def verify_via(actual: dict, expected: dict) -> None:
         raise ValueError(f"过孔 {actual.get('primitiveId')} 的网络、位置、孔径或锁定状态发生变化。")
 
 
-def create_vias(page: Page, vias: list[Via], output: Path) -> dict[str, dict]:
-    """检查铜环重叠，逐孔写入并对全板重铺铜。
-
-    Args:
-        page: 已校验网表的 PCB 副本。
-        vias: 本次新增的过孔计划。
-        output: 回执与改版前清单的目录。
-
-    Returns:
-        重载后应当存在的原有与新增过孔。
-
-    Raises:
-        ValueError: 过孔重叠、创建未确认、编号重复或重铺铜失败。
-    """
-    expected = read_vias(page, output / "vias-before.json")
-    rings = [(row["x"], row["y"], row["diameter"]) for row in expected.values()]
-    for via in vias:
-        if any(math.hypot(via.x - x, via.y - y) <= (via.diameter + d) / 2 for x, y, d in rings):
-            raise ValueError("新增过孔与已有过孔或计划中的铜环相交。")
-        rings.append((via.x, via.y, via.diameter))
-    for index, via in enumerate(vias, 1):
-        payload = via.model_dump(exclude={"hole_diameter"})
-        payload["holeDiameter"] = via.hole_diameter
-        reply = invoke(page, "call", "pcb.via.create", "--payload", json.dumps(payload))
-        write_json(output / f"via-write-{index}.json", reply)
-        key = reply.get("primitiveId")
-        if not key or key in expected or reply.get("partial"):
-            raise ValueError("新增过孔编号未确认，请检查副本。")
-        verify_via(reply, payload)
-        expected[key] = {**payload, "locked": False}
-    rebuilt = invoke(page, "call", "pcb.pour.rebuild")
-    write_json(output / "pour-rebuild.json", rebuilt)
-    if (
-        rebuilt.get("partial")
-        or type(rebuilt.get("pours")) is not int
-        or type(rebuilt.get("rebuilt")) is not int
-        or rebuilt["pours"] < 0
-        or rebuilt["rebuilt"] != rebuilt["pours"]
-    ):
-        raise ValueError("部分铜区未确认重建。")
-    return expected
-
-
-def edit_document(
-    page: Page, kind: str, moves: dict[str, Move], output: Path, vias: list[Via] | None = None
-) -> None:
-    """只对核验过的图元执行单次操作，保存重载后再读完整列表。
-
-    Args:
-        page: 副本页面。
-        kind: schematic 或 pcb。
-        moves: 以原生编号索引的位置变更。
-        output: 新建的证据目录。
-        vias: 可选的 PCB 过孔变更，与丝印共用一次保存重载。
-
-    Raises:
-        ValueError: 写入未确认、部分成功、保存失败或回读发生额外改动。
-    """
-    before = bound_texts(page, kind)
-    write_json(output / f"{kind}-before.json", before)
-    verify_moves(before, moves, False)
-    for index, (key, move) in enumerate(moves.items(), 1):
-        x, y = move.after
-        if kind == "schematic":
-            command = "schematic.text.move"
-            payload: dict[str, Any] = {"moves": [{"primitiveId": key, "x": x, "y": y}]}
-        else:
-            command = "pcb.silk.set"
-            payload = {"primitiveIds": [key], "x": x, "y": y}
-        reply = invoke(page, "call", command, "--payload", json.dumps(payload))
-        write_json(output / f"{kind}-write-{index}.json", reply)
-        if reply.get("verified") is not True or reply.get("partial"):
-            raise ValueError(f"图元 {key} 写入未确认，请检查副本。")
-    expected = create_vias(page, vias, output) if vias else None
-    if invoke(page, "call", kind + ".save").get("saved") is not True:
-        raise ValueError(f"{kind} 保存未确认。")
-    run_agent("doc", "reload", page.document, "--project", str(page.project_uuid))
-    run_agent("doc", "ready", page.document, "--project", str(page.project_uuid))
-    after = bound_texts(page, kind)
-    write_json(output / f"{kind}-after.json", after)
-    if expected is not None:
-        actual = read_vias(page, output / "vias-after.json")
-        if actual.keys() != expected.keys():
-            raise ValueError("重载后的过孔清单存在计划外增删。")
-        for key, attributes in expected.items():
-            verify_via(actual[key], attributes)
-    verify_moves(after, moves, True)
-    if before.keys() != after.keys():
-        raise ValueError(f"{kind} 出现计划外的图元增删。")
-    for key, item in before.items():
-        ignored = {"bbox", "x", "y"} if key in moves else {"bbox"}
-        if any(
-            item.get(k) != after[key].get(k) for k in (item.keys() | after[key].keys()) - ignored
-        ):
-            raise ValueError(f"{kind} 图元 {key} 发生计划外属性变化。")
-
-
 def render_layers(output: Path) -> None:
     """按制造板框范围渲染双面铜、阻焊窗、丝印和钻孔。
 
@@ -344,7 +172,25 @@ def render_layers(output: Path) -> None:
     Raises:
         ValueError: 缺少必要制造层或无有效板框。
     """
-    stack = LayerStack.open(output / "layers.zip")
+    # 官方制造包还带有说明和飞针数据，逐层识别时仅传入 Gerber 和钻孔文件。
+    try:
+        with ZipFile(output / "layers.zip") as archive, tempfile.TemporaryDirectory() as tmp:
+            for item in archive.infolist():
+                name = Path(item.filename).name
+                suffix = Path(name).suffix.lower()
+                if item.is_dir() or not (
+                    suffix.startswith(".g") or suffix in {".drl", ".xln", ".exc"}
+                ):
+                    continue
+                target = Path(tmp) / name
+                if target.exists():
+                    raise ValueError(f"制造包内存在重名图层 {name}。")
+                target.write_bytes(archive.read(item))
+            if not any(Path(tmp).iterdir()):
+                raise ValueError("制造包缺少 Gerber 和钻孔文件。")
+            stack = LayerStack.open_dir(Path(tmp))
+    except BadZipFile as exc:
+        raise ValueError("制造压缩包损坏。") from exc
     layers = stack.graphic_layers
     if ("mechanical", "outline") not in layers:
         raise ValueError("制造包缺少板框。")
@@ -383,153 +229,172 @@ def render_layers(output: Path) -> None:
         (output / f"{name}.png").write_bytes(resvg_py.svg_to_bytes(svg_string=svg, width=1800))
 
 
+def verify_texts(before: dict, after: dict, moves: dict[str, Move], schematic: bool) -> None:
+    """核验原生文字的增删、位置及其他属性。
+
+    Args:
+        before: 基线归档中的文字。
+        after: 官方编辑器保存的候选文字。
+        moves: 按原生编号索引的计划。
+        schematic: 原理图纵坐标与编辑器显示方向相反，PCB 使用原生 mil。
+
+    Raises:
+        ValueError: 图元缺失、位置不符或发生计划外改动。
+    """
+    if before.keys() != after.keys():
+        raise ValueError("归档出现计划外的文字增删。")
+    for records, saved in ((before, False), (after, True)):
+        texts = {
+            key: {"text": row["value"], "x": row["x"], "y": -row["y"]} if schematic else row
+            for key, row in records.items()
+        }
+        verify_moves(texts, moves, saved)
+    for key, row in before.items():
+        ignored = {"x", "y"} if key in moves else set()
+        if any(row.get(k) != after[key].get(k) for k in (row.keys() | after[key].keys()) - ignored):
+            raise ValueError(f"文字 {key} 发生计划外属性变化。")
+
+
+def archive_vias(records: dict[str, dict]) -> dict[str, dict]:
+    """提取原生过孔的精确几何量和网络。
+
+    Args:
+        records: PCB 过孔图元。
+
+    Returns:
+        按编号索引的过孔清单，尺寸和坐标单位为 mil。
+    """
+    return {
+        key: {
+            "primitiveId": key,
+            "x": row["centerX"],
+            "y": row["centerY"],
+            "net": row["netName"],
+            "diameter": row["viaDiameter"],
+            "holeDiameter": row["holeDiameter"],
+            "locked": row["locked"],
+        }
+        for key, row in records.items()
+    }
+
+
+def verify_vias(before: dict, after: dict, vias: list[Via]) -> None:
+    """核对既有过孔和计划新增孔，检查铜环间距及计划外增删。
+
+    Args:
+        before: 基线过孔清单。
+        after: 候选过孔清单。
+        vias: 新增通孔计划，尺寸和坐标单位为 mil。
+
+    Raises:
+        ValueError: 过孔增删、网络或几何量与计划不符，或铜环相交。
+    """
+    if not before.keys() <= after.keys() or len(after) != len(before) + len(vias):
+        raise ValueError("归档过孔清单存在计划外增删。")
+    for key, row in before.items():
+        verify_via(after[key], row)
+    added = {key: after[key] for key in after.keys() - before.keys()}
+    rings = [(row["x"], row["y"], row["diameter"]) for row in before.values()]
+    for via in vias:
+        if any(math.hypot(via.x - x, via.y - y) <= (via.diameter + d) / 2 for x, y, d in rings):
+            raise ValueError("新增过孔与已有过孔或计划中的铜环相交。")
+        rings.append((via.x, via.y, via.diameter))
+        matches = [
+            key
+            for key, row in added.items()
+            if math.hypot(row["x"] - via.x, row["y"] - via.y) <= 0.0002
+        ]
+        if len(matches) != 1:
+            raise ValueError(f"无法唯一定位新增过孔 {via.x}, {via.y}。")
+        verify_via(
+            added.pop(matches[0]),
+            {
+                "x": via.x,
+                "y": via.y,
+                "net": via.net,
+                "holeDiameter": via.hole_diameter,
+                "diameter": via.diameter,
+            },
+        )
+
+
 def revise_easyeda(
-    manifest: Path, archive: Path, plan: Path, output: Path, window: str
+    manifest: Path,
+    archive: Path,
+    plan: Path,
+    output: Path,
+    candidate: Path | None = None,
+    layers: Path | None = None,
 ) -> dict[str, Any]:
-    """将专业版归档导入独立工程，改版、重载、复核并输出可编辑归档与图面。
+    """验收在嘉立创官方编辑器内改版的独立副本并保存对比证据。
 
     Args:
         manifest: 原工程的逐脚预期清单。
-        archive: 已保存的专业版 epro2 工程。
+        archive: 已保存的专业版基线归档。
         plan: 文字、丝印位置及新增过孔计划。
-        output: 独立证据目录，须尚未创建。
-        window: easyeda health 报告的本地窗口编号。
+        output: 尚未创建的独立证据目录。
+        candidate: 官方编辑器导出的改版归档，省略时返回操作指引。
+        layers: 可选的候选 Gerber 压缩包，用于渲染双面图。
 
     Returns:
-        新工程编号、原生检查状态和证据位置，失败时保留现场。
+        原生归档指纹、图元核对结果和待完成的原生检查。
 
     Raises:
-        ValueError: 输入或工程归档无效。
+        ValueError: 输入、归档或实际改动与计划不符。
         FileExistsError: 输出目录已存在。
     """
-    source = Page.model_validate_json(manifest.read_bytes())
+    page = Page.model_validate_json(manifest.read_bytes())
     spec = Revision.model_validate_json(plan.read_bytes())
-    if not source.board or not window.strip():
-        raise ValueError("需要原理图和 PCB 两个文档标识及目标窗口。")
-    if any(via.net not in source.pins.values() for via in spec.vias):
-        raise ValueError("新增过孔网络未出现在预期引脚清单中。")
-    output = output.resolve()
-    verify_archive(archive)
-    baseline = digest(archive)
-    if spec.expected_sha256 and spec.expected_sha256 != baseline:
-        raise ValueError("工程归档与改版基线不一致。")
-    output.mkdir(parents=True)
-    with writer(manifest.resolve().parent):
+    if not page.board or any(via.net not in page.pins.values() for via in spec.vias):
+        raise ValueError("需要指定 PCB，且过孔网络必须出现在预期引脚清单中。")
+    if candidate is None:
+        return {
+            "status": "missing",
+            "install": INSTALL,
+            "reason": "请在官方编辑器中将基线另存为独立工程，按计划修改、重铺铜并保存重载，导出 .epro2 后用 --candidate 指定文件。",
+        }
+    if output.exists():
+        raise FileExistsError(output)
+    output.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=output.parent) as tmp:
+        stage = Path(tmp) / "evidence"
+        stage.mkdir()
+        snapshots = []
+        for item, name in ((archive, "source"), (candidate, "candidate")):
+            snapshot = stage / f"{name}.epro2"
+            shutil.copyfile(item, snapshot)
+            verify_archive(snapshot)
+            fingerprint = digest(snapshot)
+            if name == "source" and spec.expected_sha256 and fingerprint != spec.expected_sha256:
+                raise ValueError("工程归档与改版基线不一致。")
+            records = read_archive(snapshot, page)
+            result = check_archive(page, records)
+            if result["status"] != "manual_review":
+                raise ValueError(f"{name} 的器件或焊盘与验收清单不符 {result}")
+            write_json(stage / f"{name}-checks.json", result)
+            snapshots.append(records)
+        before, after = snapshots
         try:
-            snapshot = output / "source.epro2"
-            shutil.copyfile(archive, snapshot)
-            if digest(snapshot) != baseline:
-                raise ValueError("快照期间工程发生改变。")
-            write_json(output / "plan.json", spec.model_dump(mode="json", exclude_defaults=True))
-            name = f"{spec.project} {uuid4().hex[:8]}"
-            receipt = request(
-                None,
-                "project",
-                "import",
-                "--window",
-                window,
-                "--file",
-                str(snapshot),
-                "--name",
-                name,
-            )
-            write_json(output / "import.json", receipt)
-            uid = receipt.get("uuid")
-            if (
-                not uid
-                or uid == source.project_uuid
-                or receipt.get("created") is not True
-                or receipt.get("friendlyName") != name
-                or receipt.get("sourceSha256") != baseline
-            ):
-                raise ValueError("导入回执未确认独立新工程。")
-            page = source.model_copy(update={"project": name, "project_uuid": uid})
-            locator = output / "page.json"
-            write_json(locator, page.model_dump())
-            for _ in range(25):
-                info = request(None, "project", "info", "--window", window)
-                if info.get("uuid") == uid:
-                    try:
-                        listing = json.loads(run_agent("doc", "ls", "--project", uid, "--json"))
-                    except ValueError:
-                        listing = {}
-                    # 窗口在树加载完成前会返回 documents=null，此时只重读清单。
-                    documents = {row["uuid"]: row["type"] for row in listing.get("documents") or []}
-                    if (
-                        documents.get(page.document) == "schematic"
-                        and documents.get(source.board) == "pcb"
-                    ):
-                        break
-                time.sleep(0.5)
-            else:
-                raise ValueError("新工程及其原理图和 PCB 未同时就绪。")
-            run_agent("doc", "open", page.document, "--project", uid)
-            run_agent("doc", "ready", page.document, "--project", uid)
-            initial = easyeda_check(locator)
-            write_json(output / "initial.json", initial)
-            if initial["status"] not in ("pass", "manual_review"):
-                raise ValueError("导入的原生工程与清单不一致。")
-            pcb = page.model_copy(update={"document": source.board})
-            if spec.schematic:
-                edit_document(page, "schematic", spec.schematic, output)
-            bridge = invoke(page, "sch", "bridge-check", "--json")
-            write_json(output / "bridge.json", bridge)
-            run_agent(
-                "sch",
-                "export-image",
-                "--format",
-                "png",
-                "--out",
-                str(output / "schematic.png"),
-                "--project",
-                uid,
-                "--doc",
-                page.document,
-            )
-            if spec.silk or spec.vias:
-                edit_document(pcb, "pcb", spec.silk, output, spec.vias)
-            result = easyeda_check(locator)
-            write_json(output / "checks.json", result)
-            final = output / "candidate.epro2"
-            exported = request(
-                None,
-                "project",
-                "export",
-                "--window",
-                window,
-                "--project-uuid",
-                uid,
-                "--out",
-                str(final),
-            )
-            if exported.get("zipIntegrityVerified") is not True:
-                raise ValueError("工程导出未确认。")
-            verify_archive(final)
-            run_agent(
-                "pcb",
-                "export-gerber",
-                "--window",
-                window,
-                "--project",
-                uid,
-                "--doc",
-                pcb.document,
-                "--out",
-                str(output / "layers.zip"),
-            )
-            render_layers(output)
-            if not (output / "schematic.png").read_bytes().startswith(b"\x89PNG"):
-                raise ValueError("原理图导图失败。")
-            passed = result["status"] in ("pass", "manual_review") and bridge.get("passed") is True
-            report = {
-                "status": "manual_review" if passed else "fail",
-                "project_uuid": uid,
-                "checks": result["status"],
-                "source_sha256": baseline,
-                "archive_sha256": digest(final),
-                "evidence": str(output),
-            }
-        except (OSError, ValueError, KeyError, TypeError, BadZipFile) as exc:
-            report = {"status": "fail", "reason": str(exc), "evidence": str(output)}
-        write_json(output / "result.json", report)
-        return report
+            verify_texts(before["SCH_PAGE.TEXT"], after["SCH_PAGE.TEXT"], spec.schematic, True)
+            verify_texts(before["PCB.STRING"], after["PCB.STRING"], spec.silk, False)
+            verify_vias(archive_vias(before["PCB.VIA"]), archive_vias(after["PCB.VIA"]), spec.vias)
+        except (KeyError, TypeError) as exc:
+            raise ValueError("归档中的文字或过孔属性不完整。") from exc
+        if layers:
+            shutil.copyfile(layers, stage / "layers.zip")
+            render_layers(stage)
+        report = {
+            "status": "manual_review",
+            "source_sha256": digest(stage / "source.epro2"),
+            "archive_sha256": digest(stage / "candidate.epro2"),
+            "evidence": str(output.resolve()),
+            "added_vias": len(spec.vias),
+            "moved_texts": len(spec.schematic) + len(spec.silk),
+            "manual_review": [
+                "请复核官方编辑器导出的制造网表、重铺铜、原生检查及原理图和双面板图。"
+            ],
+        }
+        write_json(stage / "plan.json", spec.model_dump(mode="json", exclude_defaults=True))
+        write_json(stage / "result.json", report)
+        publish_directory(stage, output)
+    return report

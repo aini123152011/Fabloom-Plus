@@ -1,1 +1,0 @@
-{"pins":[{"pin":"TP1.1","net":"/IN_A","voltage_v":3.3,"role":"signal"},{"pin":"TP2.1","net":"/IN_B","voltage_v":3.3,"role":"signal"},{"pin":"TP3.1","net":"GND","voltage_v":0,"role":"ground"}]}

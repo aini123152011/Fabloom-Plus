@@ -4,7 +4,7 @@
 
 - 核心采用 Python 3.12+。标识符、命令、JSON 键使用英文，说明、诊断和代码注释使用简体中文，文件使用 UTF-8。
 - 模块、类、函数和方法使用 Google 风格中文文档字符串。按接口填写 `Attributes`、`Args`、`Returns`、`Yields`、`Raises`，说明默认行为、数据含义、单位和失败条件。行内注释说明工程依据或容易误解的分支。
-- CLI 与 MCP 共享业务函数。修改后执行 `uv run ruff format --check .`、`uv run ruff check .`、`uv run mypy` 和 `uv run pytest`。技能源文件位于 `skills/`，保持工作区发现目录与源文件一致。
+- 技能通过 CLI 调用业务函数。KiCad 和嘉立创 EDA 使用用户自行安装的官方工具，缺少时按任务提供官网下载指引。修改后执行 `uv run ruff format --check .`、`uv run ruff check .`、`uv run mypy` 和 `uv run pytest`。技能源文件位于 `skills/`，保持工作区发现目录与源文件一致。
 
 ## 产品工程
 

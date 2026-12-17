@@ -11,6 +11,5 @@ dist/
 .work/
 .easyeda/
 wifi.json
-.mcp-backups/
 packages/cli/runtime/
 node_modules/
