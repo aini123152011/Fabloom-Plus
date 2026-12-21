@@ -214,6 +214,35 @@ def mechanical_data(root: list) -> dict | None:
     }
 
 
+def _read_document(path: Path, kind: str) -> list:
+    """读取 KiCad 原生文档并核对根节点，拒绝空文件和截断的图纸。
+
+    Args:
+        path: 原理图或板文件路径。
+        kind: 预期的原生根节点名称。
+
+    Returns:
+        已解析的 S 表达式列表。
+
+    Raises:
+        ValueError: 文件语法或根节点类型错误。
+    """
+    label = "板文件" if kind == "kicad_pcb" else "原理图"
+    try:
+        root = sexpdata.loads(path.read_text(encoding="utf-8"), nil=None, true=None)
+    except (
+        AssertionError,
+        IndexError,
+        sexpdata.ExpectClosingBracket,
+        sexpdata.ExpectNothing,
+        sexpdata.ExpectSExp,
+    ) as exc:
+        raise ValueError(f"{label}语法错误 {path.name}") from exc
+    if not isinstance(root, list) or not root or str(root[0]) != kind:
+        raise ValueError(f"无效的 KiCad {label} {path.name}")
+    return root
+
+
 def board_data(path: Path, include_fills: bool = False) -> dict:
     """解析 PCB 实际板框、钻孔、焊盘、封装姿态、走线与过孔。
 
@@ -227,17 +256,7 @@ def board_data(path: Path, include_fills: bool = False) -> dict:
     Raises:
         ValueError: 文件结构异常、位号重复或同号焊盘分属多个网络。
     """
-    try:
-        root = sexpdata.loads(path.read_text(encoding="utf-8"), nil=None, true=None)
-    except (
-        AssertionError,
-        IndexError,
-        sexpdata.ExpectClosingBracket,
-        sexpdata.ExpectNothing,
-    ) as exc:
-        raise ValueError(f"板文件语法错误 {path.name}") from exc
-    if not isinstance(root, list) or not root or str(root[0]) != "kicad_pcb":
-        raise ValueError(f"无效的 KiCad 板文件 {path.name}")
+    root = _read_document(path, "kicad_pcb")
     names = {n[1]: str(n[2]) for n in children(root, "net") if len(n) > 2}
 
     def net_name(item: list) -> str:
@@ -491,7 +510,7 @@ def _stroke_style(node: list) -> str:
 
 
 def _parse_kicad_sheet(
-    path: Path, root_dir: Path, visited: set[Path], pages: list[dict[str, Any]]
+    path: Path, root_dir: Path, visited: set[Path], pages: list[dict[str, Any]], missing: list[str]
 ) -> None:
     """递归解析 KiCad 顶层与层次子页中的符号、分区框、分隔线与文本。
 
@@ -500,12 +519,20 @@ def _parse_kicad_sheet(
         root_dir: 工程硬件根目录，用于限制子页不越界。
         visited: 已访问的规范路径集合，防止循环引用。
         pages: 按层次遍历顺序追加的页面几何摘要列表。
+        missing: 无法纳入当前工程复核的子页及原因。
     """
     resolved = path.resolve()
-    if resolved in visited or not resolved.is_file():
+    if resolved in visited:
         return
     visited.add(resolved)
-    root = sexpdata.loads(resolved.read_text(encoding="utf-8"))
+    if not resolved.is_relative_to(root_dir):
+        missing.append(f"原理图子页 {path.name} 位于硬件目录之外，无法核对版本。")
+        return
+    rel_name = resolved.relative_to(root_dir).as_posix()
+    if not resolved.is_file():
+        missing.append(f"缺少原理图文件 {rel_name}。")
+        return
+    root = _read_document(resolved, "kicad_sch")
     paper_fields = fields(root, "paper")
     paper = str(paper_fields[0]) if paper_fields else None
     tb_nodes = children(root, "title_block")
@@ -601,16 +628,13 @@ def _parse_kicad_sheet(
             item
             for item in texts
             if item["kind"] == "text"
+            and item["text"].strip()
             and x1 - 5.0 <= item["at"][0] <= x2
             and y1 - 8.0 <= item["at"][1] <= min(y2, y1 + 22.0)
         ]
         if candidates:
             candidates.sort(key=lambda item: (item["at"][1], item["at"][0]))
             box["title"] = candidates[0]["text"].splitlines()[0].strip()
-    try:
-        rel_name = resolved.relative_to(root_dir).as_posix()
-    except ValueError:
-        rel_name = resolved.name
     pages.append(
         {
             "name": rel_name,
@@ -628,10 +652,9 @@ def _parse_kicad_sheet(
         }
         filename = props.get("Sheetfile") or props.get("Sheet file")
         if not filename:
+            missing.append(f"原理图 {rel_name} 的层次子页缺少文件名。")
             continue
-        child = (resolved.parent / filename).resolve()
-        if child.is_relative_to(root_dir):
-            _parse_kicad_sheet(child, root_dir, visited, pages)
+        _parse_kicad_sheet(resolved.parent / filename, root_dir, visited, pages, missing)
 
 
 def schematic_layout(path: Path) -> dict[str, Any]:
@@ -641,11 +664,15 @@ def schematic_layout(path: Path) -> dict[str, Any]:
         path: 顶层 `.kicad_sch` 路径。
 
     Returns:
-        包含逐页符号、分区框、分隔线与文本几何信息的字典，坐标单位为毫米。
+        逐页符号、分区框、分隔线与文本几何信息（毫米）及缺失的层次子页。
+
+    Raises:
+        ValueError: 原理图语法或根节点类型错误。
     """
     pages: list[dict[str, Any]] = []
-    _parse_kicad_sheet(path, path.resolve().parent, set(), pages)
-    return {"eda": "kicad", "sheets": pages}
+    missing: list[str] = []
+    _parse_kicad_sheet(path, path.resolve().parent, set(), pages, missing)
+    return {"eda": "kicad", "sheets": pages, "missing": missing}
 
 
 def render_zones(

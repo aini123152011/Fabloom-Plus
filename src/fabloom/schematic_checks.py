@@ -282,7 +282,8 @@ def check_schematic_layout(project: Path) -> dict[str, Any]:
                 "recommended_zones": recommended,
             }
         )
-    status = "fail" if issues else "manual_review" if manual else "pass"
+    missing = geometry.get("missing", [])
+    status = "fail" if issues else "missing" if missing else "manual_review" if manual else "pass"
     return {
         "status": status,
         "eda": geometry["eda"],
@@ -295,5 +296,6 @@ def check_schematic_layout(project: Path) -> dict[str, Any]:
         },
         "sheets": sheet_reports,
         "issues": issues,
+        "missing": missing,
         "manual_review": manual,
     }

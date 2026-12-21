@@ -231,6 +231,26 @@ def test_kicad_schematic_layout_rules(tmp_path: Path) -> None:
     assert any("间距过近" in item for item in failed["manual_review"])
 
 
+def test_kicad_incomplete_sheets(tmp_path: Path) -> None:
+    """缺失子页须列为缺证据，损坏的图纸须给出可定位的诊断。
+
+    Args:
+        tmp_path: 隔离的层次图纸目录。
+    """
+    root = tmp_path / "hierarchy"
+    project.initialize(root, "demo")
+    sheet, _ = project.sources(root)
+    child = sheet.with_name("power.kicad_sch")
+    reference = '(sheet (property "Sheet file" "power.kicad_sch"))'
+    sheet.write_text(_kicad_sheet_text([], [reference]), encoding="utf-8")
+    incomplete = check_schematic_layout(root)
+    assert incomplete["status"] == "missing"
+    assert child.name in incomplete["missing"][0]
+    child.write_text("(kicad_sch", encoding="utf-8")
+    result = CliRunner().invoke(app, ["schematic-layout", str(root)])
+    assert result.exit_code == 2 and child.name in json.loads(result.stdout)["message"]
+
+
 @KICAD
 def test_kicad_render_zones(product: Path) -> None:
     """验证 KiCad 原理图按已绘制的分区框自动裁出局部高清 PNG。
@@ -258,11 +278,12 @@ def test_kicad_render_zones(product: Path) -> None:
     assert all(Path(img).read_bytes().startswith(b"\x89PNG") for img in data["images"])
 
 
-def test_easyeda_multisheet_and_zoning(tmp_path: Path) -> None:
+def test_easyeda_multisheet_and_zoning(tmp_path: Path, qualification: Path) -> None:
     """验证嘉立创多页原理图清单与分区框/分隔线检查。
 
     Args:
         tmp_path: 临时专业版工程目录。
+        qualification: 实测判据目录。
     """
     root = tmp_path / "lceda-multi"
     project.initialize(root, "demo", eda="easyeda")
@@ -384,10 +405,51 @@ def test_easyeda_multisheet_and_zoning(tmp_path: Path) -> None:
     assert any("与 product.json 版本" in item for item in layout_fail["issues"])
     assert any("模板默认值" in item for item in layout_fail["manual_review"])
 
+    # 即使还缺少制造和实测资料，版面违规也应优先使验收和报告失败。
+    shutil.copyfile(qualification / "qualification.json", root / "qualification.json")
+    runner = CliRunner()
+    assessment = runner.invoke(app, ["assess", str(root)])
+    assert assessment.exit_code == 1, assessment.stdout
+    failed = json.loads(assessment.stdout)
+    assert failed["checks"]["schematic_layout"] == layout_fail
+    output = tmp_path / "zoning.html"
+    with patch("fabloom.acceptance.check_schematic_layout", wraps=check_schematic_layout) as layout:
+        generated = runner.invoke(app, ["report", str(root), str(output)])
+    assert generated.exit_code == 1, generated.stdout
+    assert layout.call_count == 1
+    html = output.read_text(encoding="utf-8")
+    payload = json.loads(html.split('id="data">', 1)[1].split("</script>", 1)[0])
+    assert "schematic_layout" not in payload
+    assert payload["assessment"] == failed
+    assert json.loads(generated.stdout)["status"] == failed["status"] == "fail"
+
     write_sheet(hardware / "P1.esch2", "sheet1", range(1, 11), with_boxes=True, frame_mode="ok")
     layout_pass = check_schematic_layout(root)
     assert layout_pass["status"] == "pass", layout_pass
     assert [box["title"] for box in layout_pass["sheets"][0]["boxes"]] == ["区一", "区二"]
+    corrected = runner.invoke(app, ["assess", str(root)])
+    assert corrected.exit_code == 2
+    assert json.loads(corrected.stdout)["checks"]["schematic_layout"] == layout_pass
+
+
+def test_missing_schematic_evidence(tmp_path: Path, qualification: Path) -> None:
+    """缺少原理图时，验收摘要和报告均须标明缺失原因。
+
+    Args:
+        tmp_path: 空白工程与报告目录。
+        qualification: 实测判据目录。
+    """
+    root = tmp_path / "empty"
+    project.initialize(root)
+    shutil.copyfile(qualification / "qualification.json", root / "qualification.json")
+    result = CliRunner().invoke(app, ["assess", str(root)])
+    assert result.exit_code == 2
+    assessment = json.loads(result.stdout)
+    layout = assessment["checks"]["schematic_layout"]
+    assert layout["status"] == assessment["status"] == "missing"
+    assert layout["reason"] in assessment["missing"]
+    summary = report.review_report(root, tmp_path / "empty.html")
+    assert summary["status"] == "missing" and summary["missing"] == assessment["missing"]
 
 
 def test_draft_contracts_and_report_visuals(tmp_path: Path) -> None:

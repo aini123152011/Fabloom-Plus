@@ -227,7 +227,9 @@ def test_trial_approval(product: Path, qualification: Path, tmp_path: Path) -> N
     }
     report.write_text(json.dumps(sample), encoding="utf8")
     first = record_trial(product, report)
-    assert assess_product(product)["status"] == "manual_review"
+    pending = assess_product(product)
+    assert pending["status"] == "manual_review" and not pending["reviewed_checks"]
+    assert pending["checks"]["schematic_layout"]["status"] == "manual_review"
     sample.update(
         approved=True,
         previous=first["record"],
@@ -236,4 +238,11 @@ def test_trial_approval(product: Path, qualification: Path, tmp_path: Path) -> N
     )
     report.write_text(json.dumps(sample), encoding="utf8")
     record_trial(product, report)
-    assert assess_product(product)["status"] == "pass"
+    approved = assess_product(product)
+    assert approved["status"] == "pass"
+    assert "schematic_layout" in approved["reviewed_checks"]
+    assert approved["checks"]["schematic_layout"] == pending["checks"]["schematic_layout"]
+    (product / "spec.md").write_text("下一版", encoding="utf8")
+    changed = assess_product(product)
+    assert changed["stale"] and not changed["reviewed_checks"]
+    assert changed["status"] == "missing"

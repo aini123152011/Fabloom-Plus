@@ -8,7 +8,6 @@ from pathlib import Path
 from typing import Any
 
 from .acceptance import assessment_details, design_revision
-from .checks import check_schematic_layout
 from .core import PRODUCT_INPUT_DIRS
 from .sourcing import Catalog
 
@@ -166,19 +165,12 @@ def review_report(project: Path, output: Path) -> dict[str, Any]:
                         "angle": angle,
                     }
                 )
-    schematic_layout_report: dict[str, Any] | None = None
-    if (project / "product.json").is_file():
-        try:
-            schematic_layout_report = check_schematic_layout(project)
-        except (ValueError, OSError):
-            schematic_layout_report = None
     visuals = _collect_visuals(project)
     if design_revision(project) != assessment["revision"]:
         raise ValueError("报告生成期间工程已变化，请重新运行。")
     payload = {
         "name": design["product"],
         "assessment": assessment,
-        "schematic_layout": schematic_layout_report,
         "visuals": visuals,
         "parts": placements,
         "width": shape.get("width_mm"),

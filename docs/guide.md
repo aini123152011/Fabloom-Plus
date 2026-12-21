@@ -139,7 +139,7 @@ uv run fabloom layout products/device
 | `revise-easyeda` | 对照专业版基线和候选归档，核查文字、丝印、过孔和焊盘，按需渲染制造层 |
 | `stencil` | 在两种 EDA 导出的顶层钢网中逐个匹配开窗，检查禁焊膏区域 |
 | `verify-release` | 复核当前原生工程、契约、采购快照、制造层、钻孔、BOM 和贴片坐标 |
-| `assess` | 汇总原生复验、跨端产物、制造包、仿真与样板实测状态 |
+| `assess` | 汇总原理图版面、原生复验、跨端产物、制造包、仿真与样板实测状态 |
 | `report` | 输出离线 HTML，联动装配位号和坐标，显示验收判据与实测状态 |
 | `prepare-trial` | 生成与当前版本绑定的空白实测记录、判据和附件目录 |
 | `record-trial` | 按版本、批号与样品封存原始实测附件、越界项、修正与复测 |
@@ -237,6 +237,10 @@ uv run fabloom revise-easyeda page.json device.epro2 revision.json products/revi
 
 在 `qualification.json` 中声明仿真电路、跨端产物、测量工况、单位和允许范围。先运行 `assess`，从输出取 `revision` 和 `criteria`。启用固件、外壳或上位机时，产物清单须覆盖对应目录。软件验收检查交付文件的存在和摘要，固件运行、外壳配合和协议实测在样机上记录。
 
+`assess` 和 `report` 共用 `checks.schematic_layout` 中的逐页检查结果。版面违规使验收返回 `fail`（退出码 1），优先于缺证据。缺少原理图或层次子页时，`missing` 会列出缺项。全部当前有效实测记录都通过并签认后，`reviewed_checks` 列出已签认的原理图版面、PCB 布局和契约待核项。报告将这些项目标为“已签认”，展开可查看原始提示。违规和缺失项仍须修正或补齐。
+
+运行 `simulate` 或验收计划中 `circuits` 列出的电路时需要 Ngspice。`init --full` 会启用仿真模块，验收时需在 `circuits` 中指定电路。只做硬件设计时可用 `init <目录>` 创建工程。
+
 ```powershell
 uv run fabloom assess products/device
 uv run fabloom prepare-trial products/device measurements
@@ -244,13 +248,13 @@ uv run fabloom record-trial products/device measurements/trial.json
 uv run fabloom assess products/device
 ```
 
-实测 JSON 填写 `revision`、`lot`、`sample`、`operator`、带时区的 `measured_at`、`conditions`、`values`、`evidence`、`review` 和 `approved`。`values` 按项目名填写数值，定性项目用 1 表示通过、0 表示失败。`evidence` 为测量文件目录内的相对附件路径数组。`review` 记录人工审图、装配、协议和待核事项的结论，确认后将 `approved` 设为 `true`。失败或缺项也可封存。复测附上同一批次同一样品最新的 `previous` 记录编号、`correction` 和新的测量时间。结果存入产品的 `audit/trials`，重复提交同一记录返回原编号。设计、固件、外壳、判据或制造包变化会使旧记录进入 `stale`。缺实测记录时 `assess` 返回 `missing`，退出码为 2。
+实测 JSON 填写 `revision`、`lot`、`sample`、`operator`、带时区的 `measured_at`、`conditions`、`values`、`evidence`、`review` 和 `approved`。`values` 按项目名填写数值，定性项目用 1 表示通过、0 表示失败。`evidence` 为测量文件目录内的相对附件路径数组。`review` 记录人工审图、装配、协议和待核事项的结论，确认后将 `approved` 设为 `true`。失败或缺项也可封存。复测附上同一批次同一样品最新的 `previous` 记录编号、`correction` 和新的测量时间。结果存入产品的 `audit/trials`，重复提交同一记录返回原编号。设计、固件、外壳、判据或制造包变化会使旧记录进入 `stale`。各项检查均无失败时，缺实测记录会使 `assess` 返回 `missing`（退出码 2）。
 
 `prepare-trial` 独占创建新目录。按 `criteria.json` 测量，在 `trial.json` 填写读数，将原始文件存入 `files` 并在 `evidence` 中逐个填写相对路径。保留空白模板作参照。归档部分测量时从 `values` 移除未测键，空值会触发校验错误。
 
 ## 开发与验证
 
-Python 文档字符串使用 Google 风格，段名使用 `Args`、`Returns`、`Raises`、`Yields` 和 `Attributes`，内容与工程诊断使用简体中文。代码和格式以 `pyproject.toml` 为准。运行测试时，原生检查需要 KiCad，电气测试需要 Ngspice，缺少对应工具的用例会显示跳过。原生工程导入通过上方的 `draw` 命令复现。
+Python 文档字符串使用 Google 风格，段名使用 `Args`、`Returns`、`Raises`、`Yields` 和 `Attributes`，内容与工程诊断使用简体中文。代码和格式以 `pyproject.toml` 为准。运行测试时，原生检查需要 KiCad，电路仿真测试需要 Ngspice，缺少对应工具的用例会显示跳过。原生工程导入通过上方的 `draw` 命令复现。
 
 ```powershell
 uv run ruff format --check .

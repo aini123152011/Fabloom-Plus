@@ -21,4 +21,4 @@ description: 审查 Fabloom 工程的契约、网表、PCB 焊盘映射、DRC �
 
 专业版增加过孔时在改版计划中指定基线指纹、网络和以 mil 为单位的坐标、钻孔直径及外径。纵轴向上。核对 `vias-before.json` 与 `vias-after.json` 的原生精度、编号和位置，检查 `pour-rebuild.json` 中重铺铜区数量。
 
-运行 `fabloom assess`，用 `fabloom prepare-trial` 在独立目录创建版本绑定的 `trial.json`、`criteria.json` 和附件目录。按各项判据采集实物数据。用 `fabloom record-trial` 封存测量时间、批号、样品、仪器条件、实测值、人工复核结论和原始附件。复测引用同一批次、同一样品最新的 `previous` 并填写 `correction`。`stale` 中的旧记录供追溯，当前版本以新测量结果为准。
+运行 `fabloom assess`，在 `checks.schematic_layout` 中逐页核对版面问题。修正 `fail` 并补齐 `missing`，在当前版本实测记录中签认人工待核项，复验时用 `reviewed_checks` 确认签认范围。用 `fabloom prepare-trial` 在独立目录创建版本绑定的 `trial.json`、`criteria.json` 和附件目录。按各项判据采集实物数据。用 `fabloom record-trial` 封存测量时间、批号、样品、仪器条件、实测值、人工复核结论和原始附件。复测引用同一批次、同一样品最新的 `previous` 并填写 `correction`。`stale` 中的旧记录供追溯，当前版本以新测量结果为准。

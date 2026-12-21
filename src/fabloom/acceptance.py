@@ -11,7 +11,7 @@ from typing import Any
 from pydantic import AwareDatetime, Field, StrictFloat, model_validator
 
 from .adapters.backend import kicad_erc
-from .checks import datasheet_inputs, easyeda_report, review_design
+from .checks import check_schematic_layout, datasheet_inputs, easyeda_report, review_design
 from .core import PRODUCT_INPUT_DIRS, Name, StrictModel, digest
 from .production import verify_package
 from .project import (
@@ -366,13 +366,13 @@ def record_trial(project: Path, report: Path) -> dict[str, Any]:
 
 
 def assess_product(project: Path) -> dict[str, Any]:
-    """复验当前设计、仿真、制造包、跨端产物和样板实测记录。
+    """复验原理图版面、电气与板级设计、仿真、制造包、跨端产物和样板实测记录。
 
     Args:
         project: 含产品定义、验收计划和工程证据的目录。
 
     Returns:
-        软件复验结果、待测项目、过期记录和样品级结论。
+        各项原始检查结果、本版签认覆盖的待核项、待测项目、过期记录和样品级结论。
     """
     return assessment_details(project)[0]
 
@@ -411,13 +411,17 @@ def assessment_details(project: Path) -> tuple[dict[str, Any], dict]:
         )
     else:
         checks["erc"] = kicad_erc(project, product.name)
+    schematic_layout = check_schematic_layout(project)
+    checks["schematic_layout"] = schematic_layout
+    missing.extend(schematic_layout.get("missing", []))
+    if schematic_layout["status"] == "missing" and schematic_layout.get("reason"):
+        missing.append(schematic_layout["reason"])
     checks["production"] = verify_package(project, project / "production", design)
     for circuit in plan.circuits:
         checks[f"simulation/{circuit}"] = simulate(project, circuit)
     for stage in ("contracts", "layout"):
         if detail := checks[stage].get("constraints"):
             checks[f"constraints/{stage}"] = {"status": detail["status"]}
-    statuses = {item["status"] for item in checks.values()}
     records = read_trials(project)
     replaced = {t.previous for t in records.values() if t.previous}
     active = {
@@ -430,23 +434,28 @@ def assessment_details(project: Path) -> tuple[dict[str, Any], dict]:
         missing.append("当前版本样板实测和人工复核记录")
     if design_revision(project) != revision:
         raise ValueError("验收期间工程已变化，请重新运行。")
-    states = statuses | {t["status"] for t in active.values()}
-    # 人工签认覆盖当前版本的图面与契约复核，其他工具的待核状态单独保留。
+    states = {trial["status"] for trial in active.values()}
+    # 仅当本版有实测且全部有效记录均已通过，签认才覆盖图面与契约的待核提示。
+    reviewed_checks = []
+    if states == {"pass"}:
+        reviewed_checks = [
+            key
+            for key in ("contracts", "layout", "schematic_layout")
+            if checks[key]["status"] == "manual_review"
+        ]
+    states.update(item["status"] for key, item in checks.items() if key not in reviewed_checks)
     state = "pass"
     if "fail" in states:
         state = "fail"
     elif missing or "missing" in states:
         state = "missing"
-    elif any(t["status"] == "manual_review" for t in active.values()) or any(
-        result["status"] == "manual_review"
-        for key, result in checks.items()
-        if key not in {"layout", "contracts"}
-    ):
+    elif "manual_review" in states:
         state = "manual_review"
     return {
         "status": state,
         "revision": revision,
         "checks": checks,
+        "reviewed_checks": reviewed_checks,
         "missing": missing,
         "criteria": plan.model_dump()["checks"],
         "trials": active,

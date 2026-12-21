@@ -77,7 +77,7 @@ tr.active,tbody tr:hover { background: #fff0d5 }
 <script type="application/json" id="data">__FABLOOM_DATA__</script>
 <script>
 const byId = id => document.getElementById(id);
-const {name: productName, assessment, schematic_layout: schematicLayout, visuals = [], parts, width, height} = JSON.parse(byId('data').textContent);
+const {name: productName, assessment, visuals = [], parts, width, height} = JSON.parse(byId('data').textContent);
 const states = {pass:'通过', fail:'未通过', missing:'缺少证据', manual_review:'待复核'};
 const labels = {erc:'原生电气检查', schematic_layout:'原理图分区与版面', contracts:'跨端契约', connectivity:'网表与焊盘', layout:'布局布线', production:'制造资料', 'constraints/contracts':'电气约束', 'constraints/layout':'布线约束'};
 document.title = byId('title').textContent = productName + ' · 工程审查';
@@ -93,16 +93,23 @@ byId('pending').textContent = assessment.missing.join(' · ');
  *     label: 工程阶段或样板标识。
  *     result: 同版本的原始检查结果。
  *     container: 目标区域，默认放入工程检查。
+ *     reviewed: 当前版本的实测签认已覆盖本项提示。
  */
-function addCheck(label, result, container = 'checks') {
+function addCheck(label, result, container = 'checks', reviewed = false) {
   const detail = document.createElement('details');
   const summary = document.createElement('summary');
   const state = document.createElement('strong');
-  state.dataset.state = result.status || '';
-  state.textContent = states[result.status] || '记录';
+  state.dataset.state = reviewed ? 'pass' : result.status || '';
+  state.textContent = reviewed ? '已签认' : states[result.status] || '记录';
   summary.append(state, label);
   detail.append(summary);
-  for (const message of [...(result.issues || []), ...(result.missing || []), ...(Array.isArray(result.manual_review) ? result.manual_review : [])]) {
+  const messages = [
+    ...(result.reason ? [result.reason] : []),
+    ...(result.issues || []),
+    ...(result.missing || []),
+    ...(Array.isArray(result.manual_review) ? result.manual_review : []),
+  ];
+  for (const message of messages) {
     const line = document.createElement('p');
     line.textContent = typeof message === 'string' ? message : JSON.stringify(message);
     detail.append(line);
@@ -112,8 +119,9 @@ function addCheck(label, result, container = 'checks') {
   detail.append(raw);
   byId(container).append(detail);
 }
-for (const [key,result] of Object.entries(assessment.checks)) addCheck(labels[key] || key, result);
-if (schematicLayout) addCheck(labels.schematic_layout, schematicLayout);
+for (const [key, result] of Object.entries(assessment.checks)) {
+  addCheck(labels[key] || key, result, 'checks', assessment.reviewed_checks?.includes(key));
+}
 if (visuals.length) {
   byId('visuals').hidden = false;
   byId('visual-count').textContent = `· 共 ${visuals.length} 张（点击图片放大）`;
