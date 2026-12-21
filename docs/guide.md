@@ -86,7 +86,7 @@ uv pip install --python .venv-fabloom/Scripts/python.exe dist/fabloom_plus-1.2.0
 
 ## 新建与改版
 
-用 `uv run fabloom init products/device --full` 创建工程。填写 `spec.md` 和 `decisions.md`，按启用模块完善 `contracts/`。仅开发硬件时可省略 `--full`。已有产品可从 `context` 开始。
+用 `uv run fabloom init products/device --full` 创建工程（嘉立创 EDA 专业版使用 `--eda easyeda`）。填写 `spec.md` 和 `decisions.md`，按启用模块完善 `contracts/`。已有原生文件时可运行 `uv run fabloom draft-contracts products/device` 自动起草 `pinmap.json`、`sourcing.json`、`mechanical.json` 与原理图分区建议。仅开发硬件时可省略 `--full`。已有产品可从 `context` 开始。
 
 以下命令假定已经在 `plans/` 中准备绘图计划，且在 `native/` 中保存了同名的 `device.kicad_pro`、`device.kicad_sch` 和 `device.kicad_pcb`。
 
@@ -96,13 +96,15 @@ uv run fabloom compose plans/drawing.json
 uv run fabloom draw products/device plans/drawing.json --source native --sync-board
 uv run fabloom inspect products/device
 uv run fabloom erc products/device
+uv run fabloom schematic-layout products/device
+uv run fabloom render products/device --side schematic --zones
 uv run fabloom connectivity products/device
 uv run fabloom layout products/device
 ```
 
-在 KiCad 官方编辑器中按计划绘制原理图，保存并重载。`draw --source <工程目录>` 从该目录复制与产品名相同的 `.kicad_pro` 和 `.kicad_sch`，通过核验后发布到空硬件目录。输入采用单页单单元符号，`parts` 的 `at`、`fields`、`labels` 和 `notes` 坐标以毫米计。`wires` 使用 `位号.引脚` 和中间折点，连接点需显式分段。`nets` 列出独立预期，局部网带 `/` 前缀，电源符号从实体引脚表中排除。输入冲突、原生 ERC 错误或回读偏差会中止发布。需要一并导入 PCB 时，先在 KiCad 中从原理图更新 PCB 并保存，再加 `--sync-board` 核验同名 `.kicad_pcb` 的焊盘网络。布局布线和原生 DRC 另行复核。
+在 KiCad 官方编辑器中按计划绘制原理图，保存并重载。`draw --source <工程目录>` 从该目录复制与产品名相同的 `.kicad_pro` 和 `.kicad_sch`，通过核验后发布到空硬件目录。输入采用单页单单元符号，`parts` 的 `at`、`fields`、`labels` 和 `notes` 坐标以毫米计；`zones` 声明虚线或实线功能分区框（含 `name`、`title`、`subtitle`、`bounds` 与归属 `refs`），`dividers` 声明模块分隔线，系统在启动编辑器前即校验分区不重叠和器件落框。`wires` 使用 `位号.引脚` 和中间折点，连接点需显式分段。`nets` 列出独立预期，局部网带 `/` 前缀，电源符号从实体引脚表中排除。输入冲突、原生 ERC 错误或回读偏差会中止发布。需要一并导入 PCB 时，先在 KiCad 中从原理图更新 PCB 并保存，再加 `--sync-board` 核验同名 `.kicad_pcb` 的焊盘网络。布局布线和原生 DRC 另行复核。
 
-`compose` 可展开 `blocks` 和 `instances`。每个实例指定 `block`、毫米平移量 `offset`、完整位号映射 `refs` 和网络映射 `nets`。局部网络可重命名，全局网络在各实例间共享。
+`compose` 可展开 `blocks` 和 `instances`。每个实例指定 `block`、毫米平移量 `offset`、完整位号映射 `refs` 和网络映射 `nets`，并可设置 `frame: true` 或 `title` 自动按实例外接范围和 `padding_mm` 生成包裹虚线分区框。局部网络可重命名，全局网络在各实例间共享。
 
 改版前运行 `uv run fabloom snapshot products/device` 保存快照。准备板图计划后用 `uv run fabloom revise-board products/device plans/board.json products/candidate` 生成独立候选。在原工程内修改时，用 `uv run fabloom compare products/device <快照编号>` 复核变化。
 
@@ -123,10 +125,12 @@ uv run fabloom layout products/device
 | `constraints` | 核对型号、摘要、引文及引脚、电气和实布约束 |
 | `validate` | 引脚唯一性、同网电平、原理图映射、板框尺寸、孔位与孔径、孔间重叠、协议正文 |
 | `inspect` | 原生网表、板框、圆形钻孔、封装、位置、焊盘、走线、过孔和铜区 |
+| `schematic-layout` | 逐页检查原理图标题栏与版本一致性、虚线分区框、分隔线、框重叠、器件落框、分页密度、标签拥挤与电源朝向 |
+| `draft-contracts` | 从原生工程反推 `pinmap`、`sourcing`、`mechanical` 草案及原理图推荐分区方案 |
 | `connectivity` | 逐项比较网表节点与焊盘网络，实际铜连接由 DRC 检查 |
 | `layout` | 重新铺铜后执行原生 DRC、原理图一致性、转角、线宽、去耦距离与晶振过孔检查 |
 | `revise-board` | 在双层或四层独立候选上布局、改版、重接、回读、对比和导图 |
-| `render` | `--side schematic`、`front`、`back`、`inner1` 或 `inner2`，`--region` 重复四次传入左、上、宽、高，单位为毫米 |
+| `render` | `--side schematic`（支持 `--zones` 按分区框自动裁图）、`front`、`back`、`inner1` 或 `inner2`，`--region` 重复四次传入左、上、宽、高，单位毫米 |
 | `compare` | 按快照标识读取文件变化及结构化前后值 |
 | `cost` | 合并同料位号、MOQ 和包装取整、库存、阶梯单价、按料上料费及待询项 |
 | `compare-parts` | 逐项或组合核验替代料，合并备料及供应商整单费用后排序 |
@@ -216,10 +220,12 @@ uv run fabloom stencil products/device products/device/production/gerber.zip
 
 ## 嘉立创 EDA 专业版
 
-在官方编辑器内保存并重载，导出 ENET 2.0 网表和 `.epro2` 归档。单页清单 `page.json` 的 `project_uuid` 对应网表的 `projectId`，`document`、`board` 对应原理图页和 PCB 编号。改版时另存独立副本，按计划调整文字、丝印或过孔，重新铺铜并保存。过孔的 `x`、`y`、`hole_diameter` 和 `diameter` 以 mil 计，纵轴向上。
+使用 `fabloom init <目录> --eda easyeda` 创建专业版工程。在官方编辑器内保存并重载，导出 ENET 2.0 网表至 `hardware/<产品名>.enet`（及可选 `.epro2` 归档），将原生 ERC/DRC 和飞线结果保存到 `audit/easyeda.json`。`contracts/easyeda.json` 的 `project_uuid` 对应网表的 `projectId`，单页填 `document`、多页填 `documents` 数组，`board` 对应 PCB 编号。`erc`、`schematic-layout`、`connectivity`、`layout`、`verify-release` 与 `report` 均直接支持专业版工程。导出制造包时先由官方工具生成 `gerber.zip`、`bom.csv`、`cpl.csv` 到独立目录，再运行 `manufacture <工程> <新目录> --easyeda-export <官方导出目录>` 完成复验封装。改版时另存独立副本，按计划调整文字、丝印或过孔，重新铺铜并保存。过孔的 `x`、`y`、`hole_diameter` 和 `diameter` 以 mil 计，纵轴向上。
 
 ```powershell
 uv run fabloom easyeda-check page.json --netlist device.enet --archive device.epro2
+uv run fabloom schematic-layout products/device
+uv run fabloom manufacture products/device products/device/production --easyeda-export ./official-export
 uv run fabloom revise-easyeda page.json device.epro2 revision.json products/review --candidate candidate.epro2 --layers layers.zip
 ```
 
@@ -227,7 +233,7 @@ uv run fabloom revise-easyeda page.json device.epro2 revision.json products/revi
 
 ### 实物验收与复测
 
-用 `uv run fabloom report products/device review.html` 生成独立报告，输出文件位于制造包和验收输入目录之外。制造包复验通过且板框可定位时，可按位号在板面和装配清单之间联动定位。底面水平镜像，坐标沿用板框原点。
+用 `uv run fabloom report products/device review.html` 生成独立离线报告，输出文件位于制造包和验收输入目录之外。报告自动汇总工程检查、原理图分区核查，并内嵌 `audit/` 与 `audit/renders/` 中的视觉审图 PNG（支持切换与点击放大）。制造包复验通过且板框可定位时，KiCad 与嘉立创专业版工程均可按位号在板面和装配清单之间联动定位。底面水平镜像，坐标沿用板框原点。
 
 在 `qualification.json` 中声明仿真电路、跨端产物、测量工况、单位和允许范围。先运行 `assess`，从输出取 `revision` 和 `criteria`。启用固件、外壳或上位机时，产物清单须覆盖对应目录。软件验收检查交付文件的存在和摘要，固件运行、外壳配合和协议实测在样机上记录。
 

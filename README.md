@@ -51,7 +51,7 @@ fabloom simulate products/sensor transient
 fabloom report products/sensor dist/review.html
 ```
 
-`extract-datasheet` 输出带表头、页码、原行和物理脚的待核草案。`compare-parts` 在已声明工况下复算候选供电和额定值，按可行方案的含费整批成本评分。`compose` 预览单页模块实例，`revise-board` 可以从指定位置中筛选较短的连线。离线报告能联动位号、焊盘中心和装配清单，展示产品的实测判据。首次导出请选新文件名，缺实测记录时报告仍会生成，命令退出码为 2。[操作手册](docs/guide.md#新建与改版)
+`extract-datasheet` 输出带表头、页码、原行和物理脚的待核草案；`draft-contracts` 可从已保存原生工程自动起草跨端契约与原理图分区建议。`compare-parts` 在已声明工况下复算候选供电和额定值，按可行方案的含费整批成本评分。`compose` 预览单页模块实例并支持自动生成虚线分区框，`schematic-layout` 检查原理图分区框、分隔线、分页密度、标签拥挤与电源朝向，`render --side schematic --zones` 按分区裁出高清局部图，`revise-board` 可以从指定位置中筛选较短的连线。离线报告内嵌审图预览并联动位号、焊盘中心和装配清单，展示产品的实测判据。首次导出请选新文件名，缺实测记录时报告仍会生成，命令退出码为 2。[操作手册](docs/guide.md#新建与改版)
 
 > [!TIP]
 > 也可以从 [GitHub Releases](https://github.com/aini123152011/Fabloom-Plus/releases/latest) 下载 `.tgz` 或 Python wheel。使用本地压缩包启动的命令见 [安装手册](docs/guide.md#windows-快速开始)。

@@ -3,15 +3,26 @@
 import csv
 import io
 import json
+import math
+import shutil
 import tempfile
 from pathlib import Path
 from typing import Any
 from zipfile import ZIP_DEFLATED, BadZipFile, ZipFile
 
 from .adapters.kicad import run
-from .adapters.kicad.read import board_data, digest, native_check
-from .checks import datasheet_inputs, review_design
-from .project import fingerprints, publish_directory, sources, write_json, writer
+from .adapters.kicad.read import board_data, native_check
+from .checks import datasheet_inputs, easyeda_report, review_design
+from .core import digest
+from .project import (
+    fingerprints,
+    inspect_design,
+    product_at,
+    publish_directory,
+    sources,
+    write_json,
+    writer,
+)
 from .sourcing import Catalog, estimate_cost, price_batch
 from .stencil import check_stencil
 
@@ -165,11 +176,125 @@ def check_layers(archive: Path, name: str, layers: tuple[str, ...] = LAYERS) -> 
     return issues
 
 
+def _easyeda_table(path: Path) -> list[dict[str, str]]:
+    """读取嘉立创专业版的 UTF-16 制表符表格或转存后的 UTF-8 CSV。
+
+    Args:
+        path: 官方物料或坐标文件路径。
+
+    Returns:
+        以原始英文字段名索引的表格行。
+    """
+    raw = path.read_bytes()
+    encoding = "utf-16" if raw.startswith((b"\xff\xfe", b"\xfe\xff")) else "utf-8-sig"
+    text = raw.decode(encoding)
+    delimiter = "\t" if "\t" in text.partition("\n")[0] else ","
+    return list(csv.DictReader(io.StringIO(text), delimiter=delimiter, strict=True))
+
+
+def _easyeda_layers(archive: Path, copper_count: int) -> list[str]:
+    """按原生铜层数复核嘉立创默认命名的制板层和钻孔文件。
+
+    Args:
+        archive: 嘉立创原始 Gerber 压缩包。
+        copper_count: 原生工程启用的铜层总数，包含顶层和底层。
+
+    Returns:
+        缺失层、重复层或格式异常的说明。
+    """
+    if copper_count < 2:
+        return ["嘉立创原生外层铜信息不完整。"]
+    expected = {".GTL", ".GBL", ".GTS", ".GBS", ".GKO"}
+    expected.update(f".G{n}" for n in range(1, copper_count - 1))
+    issues = []
+    try:
+        with ZipFile(archive) as files:
+            names = files.namelist()
+            if len(names) != len(set(names)) or files.testzip() is not None:
+                return ["嘉立创制造包重名或校验失败。"]
+            extensions = [Path(name).suffix.upper() for name in names]
+            if ".DRL" not in extensions:
+                issues.append("缺少嘉立创钻孔文件。")
+            for ext in sorted(expected):
+                if extensions.count(ext) != 1:
+                    issues.append(f"嘉立创制板层缺失或重复 {ext}")
+            for name, ext in zip(names, extensions, strict=True):
+                if ext.startswith(".G") and ext[2:].isdigit() and ext not in expected:
+                    issues.append(f"嘉立创存在多余内层 {ext}")
+                if ext == ".DRL":
+                    data = files.read(name).strip()
+                    if b"M48" not in data.splitlines() or not data.endswith(b"M30"):
+                        issues.append(f"钻孔文件不完整 {name}")
+                elif ext in expected | {".GTO", ".GBO", ".GTP", ".GBP"}:
+                    data = files.read(name).strip()
+                    if b"%FS" not in data or not data.endswith(b"M02*"):
+                        issues.append(f"Gerber 文件不完整 {name}")
+    except BadZipFile:
+        issues.append("嘉立创制造压缩包损坏。")
+    return issues
+
+
+def check_easyeda_files(package: Path, design: dict) -> tuple[int, list[str]]:
+    """按专业版网表和原生 PCB 逐件核对物料及贴装原点。
+
+    Args:
+        package: 含 gerber.zip、bom.csv 与 cpl.csv 的目录。
+        design: 同一版本的专业版原理图和 PCB 回读结果。
+
+    Returns:
+        唯一位号数及错误列表。坐标按毫米比较，角度按度比较。
+    """
+    board = design["board"]
+    components = design["schematic"]["components"]
+    placements = board["footprints"]
+    issues = _easyeda_layers(package / "gerber.zip", len(board["copper_layers"]))
+    if any(item["verification"]["status"] != "pass" for item in [design["schematic"], board]):
+        issues.append("嘉立创原生文档与独立连接清单不一致。")
+    bom: dict[str, str] = {}
+    seen: set[str] = set()
+    try:
+        for row in _easyeda_table(package / "bom.csv"):
+            refs = [ref.strip() for ref in row["Designator"].split(",")]
+            if int(row["Quantity"]) != len(refs):
+                issues.append(f"BOM 数量与位号不符 {refs}")
+            for ref in refs:
+                part = components.get(ref, {})
+                if (
+                    ref in bom
+                    or ref not in placements
+                    or (row["Supplier Part"], row["Manufacturer Part"])
+                    != (part.get("lcsc"), part.get("mpn"))
+                ):
+                    issues.append(f"BOM 位号重复或物料不符 {ref}")
+                bom[ref] = row["Footprint"]
+        for row in _easyeda_table(package / "cpl.csv"):
+            ref = row["Designator"]
+            if ref in seen or ref not in placements or bom.get(ref) != row["Footprint"]:
+                issues.append(f"CPL 位号重复、未知或封装不符 {ref}")
+                continue
+            seen.add(ref)
+            position = placements[ref]
+            # 官方坐标表使用画布坐标原点，板框左上角的相对坐标会翻转 Y 轴。
+            point = [float(row[key].removesuffix("mm")) for key in ("Mid X", "Mid Y")]
+            angle = math.remainder(float(row["Rotation"]) - position["angle"], 360.0)
+            if (
+                row["Layer"] != {1: "T", 2: "B"}[position["layer"]]
+                or not math.isclose(angle, 0, abs_tol=0.001)
+                or not math.dist(point, position["origin_mm"]) <= 0.001
+            ):
+                issues.append(f"CPL 与原生位置、板面或角度不符 {ref}")
+    except (KeyError, TypeError, ValueError, AttributeError, csv.Error) as exc:
+        issues.append(f"嘉立创物料表或坐标表格式错误 {exc}")
+    if not seen or seen != set(placements) or set(bom) != seen:
+        issues.append("BOM、CPL 与嘉立创 PCB 位号集合不一致。")
+    return len(seen), issues
+
+
 def verify_release(project: Path, package: Path) -> dict[str, Any]:
     """对照当前工程重新核验制造包、装配坐标、报价和契约。
 
     Args:
-        project: 含 KiCad 工程和采购清单的产品根目录。
+        project: 含原生工程和采购清单的产品根目录。
         package: 含 manifest.json 的制造候选包目录。
 
     Returns:
@@ -190,7 +315,10 @@ def verify_package(project: Path, package: Path, design: dict | None = None) -> 
         文件、报价、装配和钢网差异。
     """
     required = [package / name for name in (*DELIVERABLES, "manifest.json")]
-    required += [*sources(project), project / "sourcing.json"]
+    sheet, board = sources(project)
+    required.extend([sheet, project / "sourcing.json"])
+    if sheet.suffix != ".enet":
+        required.append(board)
     missing = [str(file) for file in required if not file.is_file()]
     if missing:
         return {"status": "missing", "missing": missing}
@@ -210,23 +338,37 @@ def verify_package(project: Path, package: Path, design: dict | None = None) -> 
     for name in DELIVERABLES:
         if manifest["files"].get(name) != digest(package / name):
             issues.append(f"文件指纹不一致 {name}")
-    _, board = sources(project)
+    is_easyeda = product_at(project).eda == "easyeda"
     archive = package / "gerber.zip"
-    issues.extend(check_layers(archive, board.stem, fabrication_layers(board)))
-    stencil = check_stencil(project, archive)
+    data = Catalog.model_validate_json((project / "sourcing.json").read_bytes())
+    if is_easyeda:
+        design = design or inspect_design(project)
+        if not design["board"] or not design["schematic"]:
+            return {"status": "missing", "missing": ["嘉立创 PCB、网表或连接清单"]}
+        count, problems = check_easyeda_files(package, design)
+        issues.extend(problems)
+        for kind in ("erc", "drc"):
+            report = easyeda_report(project, kind)
+            if report["status"] == "missing":
+                missing.append(f"嘉立创 {kind.upper()} 记录缺失或已过期")
+            elif report["status"] != "pass":
+                issues.append(f"嘉立创 {kind.upper()} 未通过")
+        stencil = {"status": "manual_review", "reason": "在嘉立创核对钢网、热焊盘塞孔和贴装方向。"}
+    else:
+        issues.extend(check_layers(archive, board.stem, fabrication_layers(board)))
+        stencil = check_stencil(project, archive)
+        # 从当前 PCB 重新导出，避免仅依赖清单指纹。
+        with tempfile.TemporaryDirectory() as tmp:
+            expected = Path(tmp)
+            count = assembly_files(board, expected, data)
+            for name in ("bom.csv", "cpl.csv"):
+                if digest(package / name) != digest(expected / name):
+                    issues.append(f"{name} 与原生坐标或采购位号不符")
     if stencil["status"] == "manual_review":
         manual.append(stencil["reason"])
     elif stencil["status"] != "pass":
-        issues.extend(stencil.get("issues", [stencil.get("reason")]))
+        issues.extend(stencil.get("issues", [stencil.get("reason", "钢网检查失败。")]))
 
-    # 从当前 PCB 重新导出，防止仅修改清单中的哈希就掩盖漏件、错料或坐标变化。
-    data = Catalog.model_validate_json((project / "sourcing.json").read_bytes())
-    with tempfile.TemporaryDirectory() as tmp:
-        expected = Path(tmp)
-        count = assembly_files(board, expected, data)
-        for name in ("bom.csv", "cpl.csv"):
-            if digest(package / name) != digest(expected / name):
-                issues.append(f"{name} 与原生坐标或采购位号不符")
     if count != manifest.get("assembly_count"):
         issues.append("贴装数量与清单不符。")
     cost = manifest.get("cost")
@@ -241,25 +383,36 @@ def verify_package(project: Path, package: Path, design: dict | None = None) -> 
         issues.append("批量或成本明细与当前报价不符。")
     else:
         manual.extend(cost["missing"])
+        if is_easyeda:
+            manual.extend(cost.get("mapping_errors", []))
+            manual.extend(cost.get("issues", []))
     if inputs != release_inputs(project):
         issues.append("复验期间工程输入发生变化。")
+    status = "manual_review" if is_easyeda else "pass"
+    if issues:
+        status = "fail"
+    elif missing:
+        status = "missing"
     return {
-        "status": "fail" if issues else "missing" if missing else "pass",
+        "status": status,
         "assembly_count": count,
         "stencil": stencil,
         "issues": issues,
         "missing": missing,
-        "manual_review": manual,
+        "manual_review": list(dict.fromkeys(manual)),
     }
 
 
-def manufacture(project: Path, output: Path, quantity: int = 5) -> dict[str, object]:
+def manufacture(
+    project: Path, output: Path, quantity: int = 5, easyeda_export: Path | None = None
+) -> dict[str, object]:
     """核验原生设计并生成含采购缺口的独立制造候选目录。
 
     Args:
         project: 含硬件、契约和采购快照的工程根目录。
         output: 尚未使用的交付目录。
         quantity: 用于物料可得性检查的板数。
+        easyeda_export: 嘉立创官方导出的三件套目录，省略时提示用户先导出。
 
     Returns:
         贴片数量、输出目录和待复核的采购事项。
@@ -267,7 +420,15 @@ def manufacture(project: Path, output: Path, quantity: int = 5) -> dict[str, obj
     Raises:
         ValueError: 原生检查失败、网表或采购位号不符、文件缺失或检查期间设计变化。
     """
+    is_easyeda = product_at(project).eda == "easyeda"
     sheet, board = sources(project)
+    if is_easyeda and easyeda_export is None:
+        return {
+            "status": "manual_review",
+            "reason": "请在嘉立创 EDA 复核 ERC、DRC、飞线和图面后导出生产资料。",
+        }
+    if easyeda_export is not None and not is_easyeda:
+        raise ValueError("仅嘉立创工程可使用嘉立创导出目录。")
     output = output.resolve()
     output.parent.mkdir(parents=True, exist_ok=True)
     with writer(project), tempfile.TemporaryDirectory(dir=output.parent) as tmp:
@@ -275,7 +436,7 @@ def manufacture(project: Path, output: Path, quantity: int = 5) -> dict[str, obj
         quotation = project / "sourcing.json"
         design, checks = review_design(project)
         if (
-            native_check(sheet)["status"] != "pass"
+            (easyeda_export is None and native_check(sheet)["status"] != "pass")
             or checks["layout"]["status"] in ("fail", "missing")
             or checks["connectivity"]["status"] != "pass"
         ):
@@ -285,42 +446,50 @@ def manufacture(project: Path, output: Path, quantity: int = 5) -> dict[str, obj
             raise ValueError(f"契约未通过 {contracts}")
         data = Catalog.model_validate_json(quotation.read_bytes())
         cost = price_batch(data, design["schematic"], quantity, None)
-        if cost["status"] == "fail" or cost.get("mapping_errors"):
+        if easyeda_export is None and (cost["status"] == "fail" or cost.get("mapping_errors")):
             raise ValueError(f"清单核验失败 {cost.get('issues')} {cost.get('missing')}")
         stage = Path(tmp) / "release"
         stage.mkdir()
-        factory = Path(tmp) / "fabrication"
-        factory.mkdir()
-        run(
-            "pcb",
-            "export",
-            "gerbers",
-            "--check-zones",
-            "--no-protel-ext",
-            "-l",
-            ",".join(fabrication_layers(board)),
-            "-o",
-            factory,
-            board,
-        )
-        run(
-            "pcb",
-            "export",
-            "drill",
-            "--format",
-            "excellon",
-            "--drill-origin",
-            "absolute",
-            "-o",
-            factory,
-            board,
-        )
-        with ZipFile(stage / "gerber.zip", "x", compression=ZIP_DEFLATED) as archive:
-            for file in sorted(factory.iterdir()):
-                if not file.stat().st_size:
-                    raise ValueError(f"空制造文件 {file.name}")
-                archive.write(file, file.name)
-        count = assembly_files(board, stage, data)
+        if easyeda_export is not None:
+            if not design["board"]:
+                raise ValueError("请先在嘉立创保存 PCB 并导出原生网表。")
+            # 保留官方导出的原始表格及钻孔文件，复验时按文件实际编码解析。
+            for name in DELIVERABLES:
+                shutil.copyfile(easyeda_export / name, stage / name)
+            count = len(design["board"]["footprints"])
+        else:
+            factory = Path(tmp) / "fabrication"
+            factory.mkdir()
+            run(
+                "pcb",
+                "export",
+                "gerbers",
+                "--check-zones",
+                "--no-protel-ext",
+                "-l",
+                ",".join(fabrication_layers(board)),
+                "-o",
+                factory,
+                board,
+            )
+            run(
+                "pcb",
+                "export",
+                "drill",
+                "--format",
+                "excellon",
+                "--drill-origin",
+                "absolute",
+                "-o",
+                factory,
+                board,
+            )
+            with ZipFile(stage / "gerber.zip", "x", compression=ZIP_DEFLATED) as archive:
+                for file in sorted(factory.iterdir()):
+                    if not file.stat().st_size:
+                        raise ValueError(f"空制造文件 {file.name}")
+                    archive.write(file, file.name)
+            count = assembly_files(board, stage, data)
         write_json(
             stage / "manifest.json",
             {
@@ -332,7 +501,7 @@ def manufacture(project: Path, output: Path, quantity: int = 5) -> dict[str, obj
             },
         )
         verified = verify_release(project, stage)
-        if verified["status"] != "pass" or before != release_inputs(project):
+        if verified["status"] not in {"pass", "manual_review"} or before != release_inputs(project):
             raise ValueError(f"制造包复验失败或输入已变化 {verified}")
         publish_directory(stage, output)
     return {
@@ -340,5 +509,8 @@ def manufacture(project: Path, output: Path, quantity: int = 5) -> dict[str, obj
         "output": str(output),
         "assembly_count": count,
         "missing": cost["missing"],
+        "manual_review": [
+            note for note in verified["manual_review"] if note not in cost["missing"]
+        ],
         "stencil": verified["stencil"],
     }

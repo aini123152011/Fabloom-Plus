@@ -13,9 +13,11 @@ from uuid import uuid4
 
 from pydantic import Field
 
+from .adapters import easyeda
+from .adapters.backend import eda_inspect, eda_sources
 from .adapters.kicad import INSTALL, run
-from .adapters.kicad.author import StrictModel
-from .adapters.kicad.read import board_data, digest, native_check, schematic_data
+from .adapters.kicad.read import board_data, native_check, schematic_data
+from .core import StrictModel, digest
 from .modules import read_drawing
 
 
@@ -32,7 +34,7 @@ class Product(StrictModel):
 
     name: str = Field(pattern=r"^[\w-]+$")
     version: str = Field(default="0.1.0", min_length=1)
-    eda: Literal["kicad"] = "kicad"
+    eda: Literal["kicad", "easyeda"] = "kicad"
     modules: list[Literal["hardware", "simulation", "firmware", "enclosure", "software"]] = [
         "hardware"
     ]
@@ -79,13 +81,19 @@ def publish_directory(stage: Path, destination: Path) -> None:
                 raise
 
 
-def initialize(root: Path, name: str | None = None, full: bool = False) -> dict:
-    """在同一文件系统内准备模板后一次发布产品目录。
+def initialize(
+    root: Path,
+    name: str | None = None,
+    full: bool = False,
+    eda: Literal["kicad", "easyeda"] = "kicad",
+) -> dict:
+    """创建产品工程，--eda 选择编辑器，--full 启用全部模块。
 
     Args:
         root: 新产品目录，可以是已有的空目录。
         name: 原生工程名称，默认取目录名。
         full: 同时开启仿真、固件、外壳和配套软件模块。
+        eda: 编辑器类型，默认 kicad，嘉立创 EDA 专业版使用 easyeda。
 
     Returns:
         工程位置和产品配置。
@@ -94,7 +102,7 @@ def initialize(root: Path, name: str | None = None, full: bool = False) -> dict:
         ValueError: 目录已有内容或名称无效。
     """
     root = root.resolve()
-    product = Product(name=name or root.name)
+    product = Product(name=name or root.name, eda=eda)
     if full:
         product.modules.extend(["simulation", "firmware", "enclosure", "software"])
     if root.exists() and (not root.is_dir() or any(root.iterdir())):
@@ -152,8 +160,8 @@ def sources(root: Path) -> tuple[Path, Path]:
     Returns:
         原理图和 PCB 的绝对路径，允许尚未创建。
     """
-    base = root.resolve() / "hardware" / product_at(root).name
-    return base.with_suffix(".kicad_sch"), base.with_suffix(".kicad_pcb")
+    product = product_at(root)
+    return eda_sources(root, product.name, product.eda)
 
 
 def get_project_context(project: Path) -> dict[str, Any]:
@@ -167,7 +175,13 @@ def get_project_context(project: Path) -> dict[str, Any]:
     """
     product = product_at(project)
     contracts = {}
-    for name in ("pinmap.json", "mechanical.json", "protocol.md", "constraints.json"):
+    for name in (
+        "pinmap.json",
+        "mechanical.json",
+        "protocol.md",
+        "constraints.json",
+        "easyeda.json",
+    ):
         path = project / "contracts" / name
         if path.is_file():
             text = path.read_text(encoding="utf-8-sig")
@@ -195,7 +209,22 @@ def fingerprints(root: Path) -> dict[str, str]:
         for p in sorted((root / "hardware").rglob("*"))
         if p.is_file()
         and p.suffix
-        in {".kicad_pro", ".kicad_sch", ".kicad_pcb", ".kicad_sym", ".kicad_mod", ".kicad_dru"}
+        in {
+            ".kicad_pro",
+            ".kicad_sch",
+            ".kicad_pcb",
+            ".kicad_sym",
+            ".kicad_mod",
+            ".kicad_dru",
+            ".eprj3",
+            ".esch2",
+            ".epcb2",
+            ".ecfg",
+            ".evar",
+            ".epan2",
+            ".enet",
+            ".epro2",
+        }
     }
 
 
@@ -231,7 +260,7 @@ def generate(root: Path, plan: Path, source: Path | None = None, sync_board: boo
     Args:
         root: 已初始化的产品目录。
         plan: 绘图计划 JSON 文件。
-        source: KiCad 工程目录，省略时返回编辑与导入指引。
+        source: 在官方编辑器保存的工程目录，嘉立创默认使用产品硬件目录。
         sync_board: 同时验收在 KiCad 中从原理图更新的 PCB。
 
     Returns:
@@ -242,6 +271,15 @@ def generate(root: Path, plan: Path, source: Path | None = None, sync_board: boo
     """
     root = root.resolve()
     product = product_at(root)
+    if product.eda == "easyeda":
+        sheet, archive = sources(root)
+        if source:
+            sheet = source / sheet.name
+            archive = source / archive.name
+        native = sheet.parent if any(sheet.parent.rglob("*.esch2")) else None
+        if native is None and archive.is_file():
+            native = archive
+        return easyeda.easyeda_check(plan, sheet if sheet.is_file() else None, native)
     drawing = read_drawing(plan)
     hardware = root / "hardware"
     if source is None:
@@ -333,14 +371,10 @@ def inspect_design(project: Path, include_fills: bool = False) -> dict[str, Any]
     Raises:
         ValueError: 采集过程中原生文件发生变化。
     """
-    sheet, board = sources(project)
+    product = product_at(project)
     before = fingerprints(project)
-    data = {
-        "product": product_at(project).name,
-        "files": before,
-        "schematic": schematic_data(sheet) if sheet.is_file() else None,
-        "board": board_data(board, include_fills) if board.is_file() else None,
-    }
+    schematic, pcb = eda_inspect(project, product.name, product.eda, include_fills)
+    data = {"product": product.name, "files": before, "schematic": schematic, "board": pcb}
     if before != fingerprints(project):
         raise ValueError("采集时原生工程发生变化，请保存后重新读取。")
     return data
@@ -360,7 +394,14 @@ def snapshot(project: Path) -> dict:
     """
     with writer(project):
         design = inspect_design(project)
-        if not design["schematic"] and not design["board"]:
+        if (
+            not design["schematic"]
+            and not design["board"]
+            and not (
+                product_at(project).eda == "easyeda"
+                and any(name.endswith((".esch2", ".epcb2", ".epro2")) for name in design["files"])
+            )
+        ):
             raise ValueError("没有可保存的原生设计。")
         bucket = project / "audit/snapshots"
         bucket.mkdir(parents=True, exist_ok=True)
@@ -400,12 +441,20 @@ def compare_design(project: Path, snapshot_id: str) -> dict[str, Any]:
         raise ValueError("快照和当前工程不匹配或原生证据已被改动。")
     # 旧版快照缺少引脚功能和铜区边界。只从已核对指纹的快照副本补读。
     sheet, board = sources(project)
-    if before["schematic"] and "functions" not in before["schematic"]:
+    if (
+        product_at(project).eda == "kicad"
+        and before["schematic"]
+        and "functions" not in before["schematic"]
+    ):
         before["schematic"] = schematic_data(folder / "hardware" / sheet.name)
-    if before["board"] and (
-        "copper_layers" not in before["board"]
-        or "pad_centers_mm" not in before["board"]
-        or any("outlines" not in zone for zone in before["board"].get("zones", []))
+    if (
+        product_at(project).eda == "kicad"
+        and before["board"]
+        and (
+            "copper_layers" not in before["board"]
+            or "pad_centers_mm" not in before["board"]
+            or any("outlines" not in zone for zone in before["board"].get("zones", []))
+        )
     ):
         before["board"] = board_data(folder / "hardware" / board.name)
     changes = {}

@@ -11,7 +11,7 @@ description: 审查 Fabloom 工程的契约、网表、PCB 焊盘映射、DRC �
 
 读取 `fabloom context`、`fabloom inspect` 和 `fabloom rules`。修改前运行 `fabloom snapshot <目录>`，保存返回的标识。修改后重新读取工程，调用 `fabloom compare` 比较位号、引脚、封装位置、走线和文件摘要。文件摘要变化时也要检查图形、文字和项目设置。
 
-按工程范围运行 `fabloom validate`、`fabloom erc <目录>`、`fabloom connectivity` 和 `fabloom layout`。逐项检查未连接、净距、原理图一致性和晶振过孔，`missing` 时补足证据。`fabloom render` 支持 schematic、front、back、inner1 和 inner2，局部区域参数依次为图幅左、上、宽、高，单位毫米。检查器件间距、文字、丝印、焊盘与过孔，记录人工复核结果。
+按工程范围运行 `fabloom validate`、`fabloom erc <目录>`、`fabloom schematic-layout <目录>`、`fabloom connectivity` 和 `fabloom layout`。逐项检查分区框与分隔线、未连接、净距、原理图一致性和晶振过孔，`missing` 时补足证据。`fabloom render` 支持 schematic（可加 `--zones` 按原理图分区自动裁出高清局部图）、front、back、inner1 和 inner2，局部区域参数依次为图幅左、上、宽、高，单位毫米。检查器件间距、文字、丝印、焊盘与过孔，记录人工复核结果。
 
 嘉立创工程在官方编辑器内保存、重载并导出 ENET 2.0 及归档。运行 `fabloom easyeda-check <清单> --netlist <制造网表.enet> --archive <工程.epro2>`，用 `project_uuid` 核对网表来源，逐项核对原生警告。用 `fabloom stencil <产品目录> <Gerber 压缩包>` 对照机械契约检查局部钢网。交付前运行 `fabloom verify-release <产品目录> <制造包目录>`，核对指纹、钻孔、钢网、BOM、贴片坐标及采购缺项。保留原始报价与手工复核记录。
 

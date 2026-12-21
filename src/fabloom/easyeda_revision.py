@@ -13,8 +13,7 @@ from gerbonara.utils import MM
 from pydantic import Field, model_validator
 
 from .adapters.easyeda import INSTALL, Page, check_archive, read_archive
-from .adapters.kicad.author import Name, StrictModel
-from .adapters.kicad.read import digest
+from .core import Name, StrictModel, digest
 from .project import publish_directory, write_json
 
 

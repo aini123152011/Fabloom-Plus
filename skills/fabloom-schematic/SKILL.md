@@ -1,15 +1,15 @@
 ---
 name: fabloom-schematic
-description: 用 Fabloom-Plus 和 KiCad 10 创建可编辑原理图、按 JSON 计划核验器件和接线、回读网表或复核 ERC，适用于 Fabloom 产品工程。
+description: 用 Fabloom-Plus 在 KiCad 10 或嘉立创 EDA 专业版中创建分区清晰的可编辑原理图、校验器件与接线、执行版面分区核查或复核 ERC。
 ---
 
-# KiCad 原理图
+# 原理图设计与分区规范
 
-复用单页模块时用 `fabloom compose` 展开 `blocks` 和 `instances`。逐个指定 `refs`、`nets` 和毫米偏移 `offset`，检查共用地、独立局部网、悬空脚与文字位置。将原组合计划交给 `draw`，保存后用原生网表核对所有实例。
+绘制原理图前先加载 [分区与版式](references/zoning-and-layout.md) 和 [视觉复核](references/visual-review.md)。使用嘉立创 EDA 专业版时同时加载 [专业版操作](references/easyeda.md)。
 
-用 `fabloom-datasheet`、`fabloom-pinmux` 和 `fabloom-electrical` 建立 `contracts/constraints.json`。从 `validate` 追溯到实际焊盘、电源和参数原文，核对功能和最坏工况。
+**先划区再布图**：单页实体器件达到 10 个及以上时，必须用不重叠的虚线分区框或主分隔线划分功能模块，并在框左上角标注模块标题与关键电压/总线摘要；同时必须开启标准图框标题栏并填写与 `product.json` 一致的版本号、图名、日期、页码及绘制审核信息。单页超过 45 个实体器件时，优先按功能域拆分为多页原理图。模块内部就近直连，跨区信号再使用网络标签，禁止“刺猬标签图”和电容成排悬浮。
 
-1. 执行 `draw` 前用 `fabloom doctor --profile kicad` 检查官方 `kicad-cli`，缺少工具时提示用户从 https://www.kicad.org/download/ 安装 KiCad 10。先查器件手册或官方库，核对引脚、封装和电气上限，记录来源与库存查询时间。
-2. 新工程使用 `fabloom init <目录>`。单页绘图计划的 `parts` 填 `reference`、`symbol`、`value`、`footprint`、毫米坐标 `at` 和可选的 `angle`、`fields`。局部模块优先直连，`wires` 每条路径混用 `R1.1` 等引脚和 `[x,y]` 拐点，在每个分叉点切段。`labels` 用网名映射到实际端点，`nets` 独立列出预期实体引脚，局部网保留前导 `/`，电源符号使用 `#` 位号。
-3. 在 KiCad 官方编辑器按计划绘图并保存。运行 `fabloom draw <目录> <计划.json> --source <已保存的原生工程目录>`。要一起验收焊盘，先在 KiCad 中从原理图更新 PCB 并保存，再加 `--sync-board`。检查 ERC 和实际回读差异，禁止通过改弱预期网表绕过失败。
-4. 已有图纸先 `fabloom snapshot <目录>`，交由单一 EDA 写入者编辑，保存并重载。运行 `fabloom inspect`、`fabloom erc`、`fabloom render`，各命令都传入工程目录。查看整页和局部导图，检查电源向上、地向下、无孤线、文字压线或重叠。修正后复查。
+1. **工具与手册核验**：KiCad 工程先执行 `fabloom doctor --profile kicad`，嘉立创工程执行 `fabloom doctor --profile easyeda`。先用 `fabloom-datasheet`、`fabloom-pinmux` 和 `fabloom-electrical` 核对原厂手册引脚、封装与最坏工况，写入 `contracts/constraints.json`。
+2. **计划与模块组合（KiCad）**：新工程用 `fabloom init <目录>`。单页计划支持 `title_block`（标题栏图名、版本号、日期、作者/审核）、`zones`（虚线分区框，含 `name`、`title`、`subtitle`、`bounds`、`refs`）与 `dividers`（分隔线），自动校验分区不重叠与器件落框。复用模块用 `fabloom compose` 展开 `blocks` 与 `instances`，可在实例上设 `frame: true` 或 `title` 自动生成包裹虚线框。
+3. **原生绘制与回读**：在官方编辑器中按分区绘制并保存。KiCad 用 `fabloom draw <目录> <计划.json> --source <原生目录>`（带 `--sync-board` 同步核验 PCB 焊盘）；嘉立创工程初始化加 `--eda easyeda`，保存后用 `fabloom easyeda-check` 或 `fabloom inspect` 回读。首次起草跨端契约和分区建议可运行 `fabloom draft-contracts <目录>`。
+4. **版面门禁与视觉审计**：每次修改前先 `fabloom snapshot <目录>`，保存后依次运行 `fabloom erc <目录>`、`fabloom schematic-layout <目录>` 和 `fabloom render <目录> --side schematic --zones`（KiCad 按分区裁出高清局部图；嘉立创核对 `audit/schematic.png`）。逐区确认已开启标题栏且版本号与 `product.json` 一致、有虚线框与标题、电源向上、地向下、无孤线、无文字压线或重叠，修正后复查。

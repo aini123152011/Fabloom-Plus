@@ -14,9 +14,9 @@ from typing import Any, Literal
 from pydantic import Field, model_validator
 
 from .adapters.kicad import executable
-from .adapters.kicad.author import Name, StrictModel
-from .adapters.kicad.read import digest, native_check, render
+from .adapters.kicad.read import native_check, render
 from .checks import Mechanical, review_design
+from .core import Name, StrictModel, digest
 from .project import (
     compare_design,
     fingerprints,

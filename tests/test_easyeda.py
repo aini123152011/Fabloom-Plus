@@ -10,6 +10,7 @@ import pytest
 from fabloom import integration
 from fabloom.adapters import easyeda
 from fabloom.easyeda_revision import revise_easyeda
+from fabloom.production import check_easyeda_files
 
 
 def test_duplicate_pads() -> None:
@@ -180,3 +181,107 @@ def test_saved_archive(tmp_path: Path) -> None:
     observed = json.loads((output / "candidate-checks.json").read_bytes())
     assert observed["board"]["pads"] == 2 and observed["board"]["pins"] == 1
     assert observed["drc"]["status"] == "missing"
+
+
+def test_native_project_and_evidence(tmp_path: Path) -> None:
+    """验证专业版直接保存的图页、背面同号焊盘与原生检查的失效条件。
+
+    Args:
+        tmp_path: 临时产品目录。
+    """
+    from fabloom.checks import easyeda_report
+    from fabloom.project import fingerprints
+
+    hardware = tmp_path / "hardware"
+    hardware.mkdir()
+    contracts = tmp_path / "contracts"
+    contracts.mkdir()
+    audit = tmp_path / "audit"
+    audit.mkdir()
+    page = easyeda.Page(
+        project="demo",
+        document="sheet",
+        board="board",
+        components={"U1": "C1"},
+        pins={"U1.1": "GND"},
+    )
+    manifest = contracts / "easyeda.json"
+    manifest.write_text(page.model_dump_json(), encoding="utf8")
+    props = {"Designator": "U1", "Unique ID": "gge1", "Supplier Part": "C1", "Footprint": "foot"}
+    netlist = hardware / "demo.enet"
+    component = {"props": props, "pinInfoMap": {"1": {"number": "1", "net": "GND"}}}
+    netlist.write_text(json.dumps({"version": "2.0.0", "components": {"gge1": component}}))
+    for kind, uid, name in [("SCH_PAGE", "sheet", "P1.esch2"), ("PCB", "board", "PCB1.epcb2")]:
+        rows: list[tuple[str, str, dict | None]] = [
+            ("DOCHEAD", "doc", {"docType": kind, "uuid": uid}),
+            ("COMPONENT", "part", {"x": 100, "y": 100, "angle": 90, "layerId": 2}),
+        ]
+        rows.extend(
+            ("ATTR", k, {"parentId": "part", "key": k, "value": v}) for k, v in props.items()
+        )
+        if kind == "PCB":
+            for key in ("a", "b"):
+                rows.append(
+                    ("PAD_NET", json.dumps(["PAD_NET", "part", "1", key]), {"padNet": "GND"})
+                )
+            rows.append(("DOCHEAD", "foot", {"docType": "FOOTPRINT", "uuid": "foot"}))
+            for key, x in [("a", 10), ("b", 20), ("deleted", 30)]:
+                rows.append(("PAD", key, {"centerX": x, "centerY": 50, "num": "1"}))
+            rows.append(("PAD", "deleted", None))
+        lines = [
+            json.dumps({"type": k, "id": key}) + "||" + (json.dumps(row) if row else "") + "|"
+            for k, key, row in rows
+        ]
+        (hardware / name).write_text("\n".join(lines), encoding="utf8")
+    assert easyeda.easyeda_check(manifest, netlist, hardware)["board"]["pads"] == 2
+    sheet, board = easyeda.inspect_project(tmp_path, "demo")
+    assert sheet and board
+    points = board["pad_centers_mm"]["U1.1"]
+    assert len(points) == 2 and points[0] == pytest.approx([3.81, 2.794])
+    report = audit / "easyeda.json"
+    evidence = {
+        "files": fingerprints(tmp_path),
+        "erc": [],
+        "drc": {"state": "passed", "totalCount": 0, "failedItems": 0, "violations": []},
+        "ratlines": {"items": [], "hasMore": False},
+    }
+    report.write_text(json.dumps(evidence))
+    assert easyeda_report(tmp_path, "erc")["status"] == "pass"
+    assert easyeda_report(tmp_path, "drc")["status"] == "pass"
+    evidence["ratlines"] = {"items": [], "hasMore": True}
+    report.write_text(json.dumps(evidence))
+    assert easyeda_report(tmp_path, "drc")["status"] == "missing"
+    (hardware / "P1.esch2").write_text("changed")
+    assert easyeda_report(tmp_path, "erc")["status"] == "missing"
+
+
+def test_easyeda_manufacturing_export(tmp_path: Path) -> None:
+    """回归专业版四层板、UTF-16 坐标表、底面角度和同名物料错配。"""
+    verified = {"status": "pass"}
+    design = {
+        "board": {
+            "verification": verified,
+            "copper_layers": [1, 2, 15, 16],
+            "footprints": {"U1": {"origin_mm": [3, 8], "layer": 2, "angle": -90}},
+        },
+        "schematic": {
+            "verification": verified,
+            "components": {"U1": {"lcsc": "C1", "mpn": "IC"}},
+        },
+    }
+    bom = "Quantity,Designator,Supplier Part,Manufacturer Part,Footprint\n1,U1,C1,IC,QFN\n"
+    cpl = "Designator\tMid X\tMid Y\tLayer\tRotation\tFootprint\nU1\t3mm\t8mm\tB\t270\tQFN\n"
+    (tmp_path / "bom.csv").write_text(bom, encoding="utf-8-sig")
+    (tmp_path / "cpl.csv").write_text(cpl, encoding="utf-16")
+    with ZipFile(tmp_path / "gerber.zip", "w") as archive:
+        for ext in ("GTL", "GBL", "GTS", "GBS", "GKO", "G1", "G2"):
+            archive.writestr(f"layer.{ext}", "%FSLAX45Y45*%\nM02*")
+        archive.writestr("drill.DRL", ";TYPE=PLATED\nM48\nM30")
+    assert check_easyeda_files(tmp_path, design) == (1, [])
+    (tmp_path / "cpl.csv").write_text(cpl.replace("8mm", "9mm"), encoding="utf-16")
+    (tmp_path / "bom.csv").write_text(bom.replace("C1", "C2"), encoding="utf-8-sig")
+    design["board"]["copper_layers"] = [1, 2]
+    _, issues = check_easyeda_files(tmp_path, design)
+    assert any("多余内层" in issue for issue in issues)
+    assert any("原生位置" in issue for issue in issues)
+    assert any("物料不符" in issue for issue in issues)

@@ -13,8 +13,8 @@ import typer
 from pydantic import Field, ValidationError
 
 from . import __version__
-from .adapters.kicad.author import StrictModel
 from .agents import AGENTS, ALIASES, detect_agents
+from .core import StrictModel
 from .integration import skill_files, skill_root
 from .project import writer
 

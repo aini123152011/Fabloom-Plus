@@ -5,7 +5,7 @@ from typing import Annotated, Any, Literal
 
 from pydantic import Field, NonNegativeFloat, PositiveFloat
 
-from .adapters.kicad.author import Name, StrictModel
+from .core import Name, StrictModel
 from .datasheets import NUMBER, UNIT, Citation, parameter_row, unit_name
 from .simulation import nominal
 

@@ -2,28 +2,18 @@
 
 import json
 import math
+import re
 import tempfile
 from collections import Counter
-from hashlib import sha256
 from pathlib import Path
+from typing import Any
 from xml.etree import ElementTree as ET
 
 import resvg_py
 import sexpdata
 
+from ...core import closed_box, digest, segment_dividers
 from . import run
-
-
-def digest(path: Path) -> str:
-    """计算磁盘证据的指纹。
-
-    Args:
-        path: 原生文件路径。
-
-    Returns:
-        文件内容的 SHA-256 十六进制摘要。
-    """
-    return sha256(path.read_bytes()).hexdigest()
 
 
 def schematic_data(path: Path) -> dict:
@@ -481,4 +471,244 @@ def render(path: Path, folder: Path, side: str, region: list[float] | None = Non
         outputs.append(str(png))
     if not outputs:
         raise ValueError("KiCad 没有生成 SVG 图纸。")
+    return outputs
+
+
+def _stroke_style(node: list) -> str:
+    """把 KiCad 图形线型归类为虚线或实线。
+
+    Args:
+        node: 包含 stroke 子节点的图形表达式。
+
+    Returns:
+        dashed 表示虚线或点划线，solid 表示实线或默认线型。
+    """
+    strokes = children(node, "stroke")
+    raw = (
+        str(fields(strokes[0], "type")[0]).lower() if strokes and fields(strokes[0], "type") else ""
+    )
+    return "dashed" if any(token in raw for token in ("dash", "dot")) else "solid"
+
+
+def _parse_kicad_sheet(
+    path: Path, root_dir: Path, visited: set[Path], pages: list[dict[str, Any]]
+) -> None:
+    """递归解析 KiCad 顶层与层次子页中的符号、分区框、分隔线与文本。
+
+    Args:
+        path: 当前原理图文件路径。
+        root_dir: 工程硬件根目录，用于限制子页不越界。
+        visited: 已访问的规范路径集合，防止循环引用。
+        pages: 按层次遍历顺序追加的页面几何摘要列表。
+    """
+    resolved = path.resolve()
+    if resolved in visited or not resolved.is_file():
+        return
+    visited.add(resolved)
+    root = sexpdata.loads(resolved.read_text(encoding="utf-8"))
+    paper_fields = fields(root, "paper")
+    paper = str(paper_fields[0]) if paper_fields else None
+    tb_nodes = children(root, "title_block")
+    title_block: dict[str, Any] | None = None
+    if tb_nodes:
+        tb = tb_nodes[0]
+        comments = {
+            str(item[1]): str(item[2]).strip() for item in children(tb, "comment") if len(item) >= 3
+        }
+        title_block = {
+            "visible": True,
+            "title": str(fields(tb, "title")[0]).strip() if fields(tb, "title") else "",
+            "rev": str(fields(tb, "rev")[0]).strip() if fields(tb, "rev") else "",
+            "date": str(fields(tb, "date")[0]).strip() if fields(tb, "date") else "",
+            "company": str(fields(tb, "company")[0]).strip() if fields(tb, "company") else "",
+            "author": comments.get("1", ""),
+            "reviewer": comments.get("2", ""),
+        }
+    symbols: list[dict[str, Any]] = []
+    for sym in children(root, "symbol"):
+        lib_fields = fields(sym, "lib_id")
+        at = fields(sym, "at")
+        if not lib_fields or len(at) < 2:
+            continue
+        lib_id = str(lib_fields[0])
+        props = {str(prop[1]): str(prop[2]) for prop in children(sym, "property") if len(prop) >= 3}
+        ref = props.get("Reference", "")
+        value = props.get("Value", "")
+        is_power = ref.startswith("#") or lib_id.lower().startswith("power:")
+        upper = f"{lib_id} {value}".upper()
+        is_ground = is_power and any(
+            token in upper for token in ("GND", "VSS", "EARTH", "DGND", "AGND", "PGND")
+        )
+        symbols.append(
+            {
+                "ref": ref,
+                "lib_id": lib_id,
+                "at": [round(float(at[0]), 3), round(float(at[1]), 3)],
+                "angle": float(at[2]) if len(at) > 2 else 0.0,
+                "is_power": is_power,
+                "is_ground": is_ground,
+                "power_role": "ground" if is_ground else ("supply" if is_power else None),
+            }
+        )
+    texts: list[dict[str, Any]] = []
+    for kind in ("text", "label", "global_label", "hierarchical_label"):
+        for node in children(root, kind):
+            at = fields(node, "at")
+            if len(node) >= 2 and len(at) >= 2:
+                texts.append(
+                    {
+                        "kind": kind,
+                        "text": str(node[1]),
+                        "at": [round(float(at[0]), 3), round(float(at[1]), 3)],
+                    }
+                )
+    boxes: list[dict[str, Any]] = []
+    for rect in children(root, "rectangle"):
+        start = fields(rect, "start")
+        end = fields(rect, "end")
+        if len(start) >= 2 and len(end) >= 2:
+            x1, x2 = sorted((float(start[0]), float(end[0])))
+            y1, y2 = sorted((float(start[1]), float(end[1])))
+            if x2 - x1 >= 25.0 and y2 - y1 >= 18.0:
+                boxes.append(
+                    {
+                        "bounds": [round(x1, 3), round(y1, 3), round(x2, 3), round(y2, 3)],
+                        "style": _stroke_style(rect),
+                        "title": None,
+                    }
+                )
+    dividers: list[dict[str, Any]] = []
+    for poly in children(root, "polyline"):
+        points = [
+            (float(xy[1]), float(xy[2]))
+            for pts in children(poly, "pts")
+            for xy in children(pts, "xy")
+            if len(xy) >= 3
+        ]
+        if len(points) < 2:
+            continue
+        style = _stroke_style(poly)
+        if len(points) >= 4 and math.dist(points[0], points[-1]) <= 1e-3:
+            bounds = closed_box(points)
+            if bounds:
+                boxes.append({"bounds": bounds, "style": style, "title": None})
+            continue
+        dividers.extend(segment_dividers(points, style))
+    # 匹配每个分区框顶部或左上角的说明文本作为分区标题。
+    for box in boxes:
+        x1, y1, x2, y2 = box["bounds"]
+        candidates = [
+            item
+            for item in texts
+            if item["kind"] == "text"
+            and x1 - 5.0 <= item["at"][0] <= x2
+            and y1 - 8.0 <= item["at"][1] <= min(y2, y1 + 22.0)
+        ]
+        if candidates:
+            candidates.sort(key=lambda item: (item["at"][1], item["at"][0]))
+            box["title"] = candidates[0]["text"].splitlines()[0].strip()
+    try:
+        rel_name = resolved.relative_to(root_dir).as_posix()
+    except ValueError:
+        rel_name = resolved.name
+    pages.append(
+        {
+            "name": rel_name,
+            "paper": paper,
+            "title_block": title_block,
+            "symbols": symbols,
+            "boxes": boxes,
+            "dividers": dividers,
+            "texts": texts,
+        }
+    )
+    for sheet in children(root, "sheet"):
+        props = {
+            str(prop[1]): str(prop[2]) for prop in children(sheet, "property") if len(prop) >= 3
+        }
+        filename = props.get("Sheetfile") or props.get("Sheet file")
+        if not filename:
+            continue
+        child = (resolved.parent / filename).resolve()
+        if child.is_relative_to(root_dir):
+            _parse_kicad_sheet(child, root_dir, visited, pages)
+
+
+def schematic_layout(path: Path) -> dict[str, Any]:
+    """解析 KiCad 原生原理图及其子页的符号、分区框、分隔线与文本坐标。
+
+    Args:
+        path: 顶层 `.kicad_sch` 路径。
+
+    Returns:
+        包含逐页符号、分区框、分隔线与文本几何信息的字典，坐标单位为毫米。
+    """
+    pages: list[dict[str, Any]] = []
+    _parse_kicad_sheet(path, path.resolve().parent, set(), pages)
+    return {"eda": "kicad", "sheets": pages}
+
+
+def render_zones(
+    path: Path, folder: Path, zones: list[dict[str, Any]], margin_mm: float = 4.0
+) -> list[dict[str, Any]]:
+    """导出原理图 SVG 后按给定分区边界自动裁剪局部高清 PNG。
+
+    Args:
+        path: KiCad 顶层原理图路径。
+        folder: 本次导图的独立输出目录。
+        zones: 分区列表，每项至少包含 bounds ([x1, y1, x2, y2])，可选 title、name、sheet。
+        margin_mm: 分区框外扩的裁剪边距，单位为毫米。
+
+    Returns:
+        包含分区标识、边界和对应 PNG 文件路径的列表。
+
+    Raises:
+        ValueError: KiCad 导出 SVG 失败或图幅无效。
+    """
+    folder.mkdir(parents=True, exist_ok=False)
+    run("sch", "export", "svg", "-o", folder, path)
+    svgs = sorted(folder.glob("*.svg"))
+    if not svgs:
+        raise ValueError("KiCad 没有生成 SVG 图纸。")
+    svg_by_stem = {svg.stem: svg for svg in svgs}
+    outputs: list[dict[str, Any]] = []
+    for index, zone in enumerate(zones, 1):
+        sheet_name = str(zone.get("sheet") or "")
+        stem = Path(sheet_name).stem if sheet_name else ""
+        source_svg = svg_by_stem.get(stem, svgs[0])
+        root = ET.parse(source_svg).getroot()
+        vx, vy, vw, vh = map(float, root.attrib["viewBox"].split())
+        if min(vw, vh) <= 0:
+            raise ValueError("原生 SVG 图幅无效。")
+        x1, y1, x2, y2 = (float(value) for value in zone["bounds"])
+        left = max(0.0, x1 - margin_mm - vx)
+        top = max(0.0, y1 - margin_mm - vy)
+        right = min(vw, x2 + margin_mm - vx)
+        bottom = min(vh, y2 + margin_mm - vy)
+        width, height = right - left, bottom - top
+        if min(width, height) <= 0:
+            continue
+        root.set("viewBox", f"{vx + left} {vy + top} {width} {height}")
+        root.set("width", f"{width}mm")
+        root.set("height", f"{height}mm")
+        raw_label = str(zone.get("name") or zone.get("title") or f"zone-{index}")
+        safe = re.sub(r"[^A-Za-z0-9_-]+", "_", raw_label).strip("_") or f"zone_{index}"
+        png = folder / f"zone-{index:02d}-{safe[:24]}.png"
+        png.write_bytes(
+            resvg_py.svg_to_bytes(
+                svg_string=ET.tostring(root, encoding="unicode"),
+                width=max(1, round(2100 * min(1, width / height))),
+                background="white",
+                dpi=96,
+            )
+        )
+        outputs.append(
+            {
+                "name": zone.get("name") or f"zone-{index}",
+                "title": zone.get("title"),
+                "sheet": sheet_name or source_svg.stem,
+                "bounds": [round(x1, 3), round(y1, 3), round(x2, 3), round(y2, 3)],
+                "image": str(png),
+            }
+        )
     return outputs

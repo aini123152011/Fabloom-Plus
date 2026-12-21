@@ -8,7 +8,7 @@ from pydantic import Field, NonNegativeFloat, PositiveFloat
 from shapely.geometry import LineString, Polygon
 from shapely.ops import unary_union
 
-from .adapters.kicad.author import Name, StrictModel
+from .core import MIL_TO_MM, Name, StrictModel
 from .electrical import Endpoint, Report
 
 
@@ -213,7 +213,7 @@ def check_power(rule: PowerTrace, board: dict, report: Report) -> None:
     rho = 1.724e-5 * (1 + 0.00393 * (rule.ambient_c + rule.rise_c - 20))
     coefficient = 0.024 if any(t["layer"][0] not in ("F.Cu", "B.Cu") for t in tracks) else 0.048
     area_mil2 = (rule.current_a / (coefficient * rule.rise_c**0.44)) ** (1 / 0.725)
-    thermal = area_mil2 * 0.0254**2 / thickness
+    thermal = area_mil2 * MIL_TO_MM**2 / thickness
     resistive = 1000 * rho * design_length * rule.current_a / (rule.drop_mv * thickness)
     width = min(t["width"][0] for t in tracks)
     drop = (

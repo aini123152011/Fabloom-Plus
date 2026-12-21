@@ -10,8 +10,8 @@ from typing import Annotated, Any, Literal
 
 from pydantic import Field, field_validator, model_validator
 
-from .adapters.kicad.author import Name, StrictModel
 from .checks import Constraints, PinMap, registered_constraints, verify_sources
+from .core import Name, StrictModel
 from .datasheets import Citation, Document, parameter_row, verify_document
 from .electrical import Report, check_electrical
 from .project import inspect_design, write_json

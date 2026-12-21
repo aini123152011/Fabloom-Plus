@@ -11,8 +11,8 @@ from typing import Annotated, Any
 
 from pydantic import Field
 
-from .adapters.kicad.author import Name, StrictModel
-from .adapters.kicad.read import digest, schematic_data
+from .adapters.kicad.read import schematic_data
+from .core import Name, StrictModel, digest
 from .project import sources
 
 

@@ -15,19 +15,22 @@ from rich.console import Console
 
 from . import __version__, workspace
 from .acceptance import assess_product, prepare_trial, record_trial
+from .adapters.backend import kicad_erc
 from .adapters.easyeda import easyeda_check
-from .adapters.kicad.read import native_check
 from .agents import AGENTS, ALIASES
 from .board import revise_board
 from .checks import (
     check_connectivity,
     check_constraints,
     check_layout,
+    check_schematic_layout,
+    easyeda_report,
     get_design_rules,
     render_design,
     validate_contracts,
 )
 from .datasheets import fetch_datasheet, search_datasheets
+from .drafting import draft_contracts
 from .easyeda_revision import revise_easyeda
 from .extraction import extract_datasheet
 from .integration import doctor, install_skills
@@ -39,8 +42,8 @@ from .project import (
     get_project_context,
     initialize,
     inspect_design,
+    product_at,
     snapshot,
-    sources,
 )
 from .report import review_report
 from .simulation import simulate
@@ -68,7 +71,8 @@ def main() -> None:
     if args[:1] == ["init"]:
         first = args[1].partition("=")[0] if len(args) > 1 else None
         if first is None or (
-            first.startswith("-") and first not in {"--", "--name", "--full", "--no-full"}
+            first.startswith("-")
+            and first not in {"--", "--name", "--eda", "--full", "--no-full", "--help"}
         ):
             args[0] = "setup"
     if args[:1] in (["setup"], ["uninstall"]):
@@ -81,13 +85,22 @@ def main() -> None:
     app(args=args, prog_name="fabloom")
 
 
-def command(name: str, function: Callable[..., dict], group: typer.Typer = app) -> None:
+def command(
+    name: str,
+    function: Callable[..., dict],
+    group: typer.Typer = app,
+    *,
+    panel: str | None = None,
+    hidden: bool = False,
+) -> None:
     """采用业务函数的签名注册命令并统一诊断输出。
 
     Args:
         name: 对外的命令名称。
         function: 返回结构化工程结果的共享函数。
         group: 挂载命令的分组，默认使用主命令行。
+        panel: 帮助信息中的分组面板名称。
+        hidden: 是否在主帮助列表中隐藏旧版兼容命令。
     """
 
     @wraps(function)
@@ -128,7 +141,7 @@ def command(name: str, function: Callable[..., dict], group: typer.Typer = app) 
             raise typer.Exit(code)
 
     command_help = (function.__doc__ or "").splitlines()[0]
-    group.command(name, help=command_help)(invoke)
+    group.command(name, help=command_help, rich_help_panel=panel, hidden=hidden)(invoke)
 
 
 def _interactive_terminal() -> bool:
@@ -188,10 +201,10 @@ def erc(project: Path) -> dict:
     Returns:
         ERC 的错误、警告和原生定位信息。
     """
-    sheet, _ = sources(project)
-    if not sheet.is_file():
-        return {"status": "missing", "reason": f"缺少 {sheet.name}"}
-    return native_check(sheet)
+    product = product_at(project)
+    if product.eda == "easyeda":
+        return easyeda_report(project, "erc")
+    return kicad_erc(project, product.name)
 
 
 def render(
@@ -201,13 +214,18 @@ def render(
         list[float] | None,
         typer.Option(help="以毫米为单位依次传入左、上、宽、高，重复四次 --region。"),
     ] = None,
+    zones: Annotated[
+        bool,
+        typer.Option("--zones", help="对原理图按已绘制的分区框自动裁剪局部高清图。"),
+    ] = False,
 ) -> dict:
-    """导出原理图或指定板面的 SVG 与 PNG。
+    """导出原理图或指定板面的 SVG 与 PNG，支持按原理图分区自动裁图。
 
     Args:
         project: 产品根目录。
         side: 原理图、顶底面或四层板的 inner1、inner2。
         region: 可选的图幅相对毫米坐标和尺寸。
+        zones: 为真时对原理图按分区框逐块裁剪高清 PNG。
 
     Returns:
         渲染文件的绝对路径和复核状态。
@@ -217,51 +235,63 @@ def render(
     """
     if side not in ("schematic", "front", "back", "inner1", "inner2"):
         raise ValueError("请选择 schematic、front、back、inner1 或 inner2。")
-    return render_design(project, side, region or None)
+    return render_design(project, side, region or None, zones=zones)
 
 
 skills = typer.Typer(no_args_is_help=True)
-app.add_typer(skills, name="skills", help="检查工作区技能。")
+app.add_typer(skills, name="skills", help="检查工作区技能。", rich_help_panel="工作区与客户端")
 command("list", workspace.skills_list, skills)
-command("agents", workspace.list_agents)
-command("setup", setup_workspace)
-command("update", workspace.update)
-command("repair", workspace.repair)
-command("uninstall", workspace.uninstall)
-command("status", workspace.status)
-command("init", initialize)
-command("doctor", doctor)
-command("install-skills", install_skills)
-command("draw", generate)
-command("compose", compose_drawing)
-command("context", get_project_context)
-command("inspect", inspect_design)
-command("rules", get_design_rules)
-command("validate", validate_contracts)
-command("datasheet", search_datasheets)
-command("extract-datasheet", extract_datasheet)
-command("fetch-datasheet", fetch_datasheet)
-command("constraints", check_constraints)
-command("erc", erc)
-command("connectivity", check_connectivity)
-command("layout", check_layout)
-command("revise-board", revise_board)
-command("render", render)
-command("snapshot", snapshot)
-command("compare", compare_design)
-command("cost", estimate_cost)
-command("compare-parts", compare_parts)
-command("refresh-prices", refresh_prices)
-command("simulate", simulate)
-command("manufacture", manufacture)
-command("stencil", check_stencil)
-command("verify-release", verify_release)
-command("easyeda-check", easyeda_check)
-command("revise-easyeda", revise_easyeda)
-command("assess", assess_product)
-command("report", review_report)
-command("prepare-trial", prepare_trial)
-command("record-trial", record_trial)
+
+# 工作区与客户端管理
+command("agents", workspace.list_agents, panel="工作区与客户端")
+command("setup", setup_workspace, panel="工作区与客户端")
+command("update", workspace.update, panel="工作区与客户端")
+command("repair", workspace.repair, panel="工作区与客户端")
+command("uninstall", workspace.uninstall, panel="工作区与客户端")
+command("status", workspace.status, panel="工作区与客户端")
+command("doctor", doctor, panel="工作区与客户端")
+command("install-skills", install_skills, panel="工作区与客户端", hidden=True)
+
+# 工程初始化、原理图与契约
+command("init", initialize, panel="工程与原理图")
+command("context", get_project_context, panel="工程与原理图")
+command("rules", get_design_rules, panel="工程与原理图")
+command("compose", compose_drawing, panel="工程与原理图")
+command("draw", generate, panel="工程与原理图")
+command("inspect", inspect_design, panel="工程与原理图")
+command("erc", erc, panel="工程与原理图")
+command("schematic-layout", check_schematic_layout, panel="工程与原理图")
+command("validate", validate_contracts, panel="工程与原理图")
+command("constraints", check_constraints, panel="工程与原理图")
+command("draft-contracts", draft_contracts, panel="工程与原理图")
+command("snapshot", snapshot, panel="工程与原理图")
+command("compare", compare_design, panel="工程与原理图")
+
+# 原厂手册与器件选型
+command("fetch-datasheet", fetch_datasheet, panel="手册与选型")
+command("datasheet", search_datasheets, panel="手册与选型")
+command("extract-datasheet", extract_datasheet, panel="手册与选型")
+command("refresh-prices", refresh_prices, panel="手册与选型")
+command("cost", estimate_cost, panel="手册与选型")
+command("compare-parts", compare_parts, panel="手册与选型")
+
+# PCB 布局、改版、仿真与导图
+command("connectivity", check_connectivity, panel="PCB 与仿真")
+command("layout", check_layout, panel="PCB 与仿真")
+command("revise-board", revise_board, panel="PCB 与仿真")
+command("render", render, panel="PCB 与仿真")
+command("simulate", simulate, panel="PCB 与仿真")
+command("easyeda-check", easyeda_check, panel="PCB 与仿真")
+command("revise-easyeda", revise_easyeda, panel="PCB 与仿真")
+
+# 制造交付与实物验收
+command("manufacture", manufacture, panel="制造与验收")
+command("stencil", check_stencil, panel="制造与验收")
+command("verify-release", verify_release, panel="制造与验收")
+command("assess", assess_product, panel="制造与验收")
+command("report", review_report, panel="制造与验收")
+command("prepare-trial", prepare_trial, panel="制造与验收")
+command("record-trial", record_trial, panel="制造与验收")
 
 
 if __name__ == "__main__":

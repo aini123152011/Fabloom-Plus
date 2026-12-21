@@ -13,7 +13,7 @@ from pydantic import Field, PositiveInt
 from pypdf import PdfReader
 from pypdf.errors import PyPdfError
 
-from .adapters.kicad.author import Name, StrictModel
+from .core import Name, StrictModel
 from .project import product_at
 
 

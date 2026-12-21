@@ -39,10 +39,24 @@ tr.active,tbody tr:hover { background: #fff0d5 }
 #criteria { padding-left: 24px }
 #criteria li { padding: 4px 0 }
 #criteria span { color: #375862; font-weight: 600 }
+#visual-tabs { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 10px }
+#visual-tabs button.active { background: #204f55; color: white; border-color: #204f55 }
+#visual-stage { border: 1px solid #c6d6d5; border-radius: 6px; background: #f8fbfa; padding: 10px; overflow: auto }
+#visual-img { display: block; max-width: 100%; height: auto; margin: 0 auto; cursor: zoom-in }
+#visual-img.zoomed { max-width: none; width: 180%; cursor: zoom-out }
+#visual-caption { color: #375862; font-size: 13px; margin: 8px 0 0 }
 @media(max-width:760px) { body { padding: 14px } #assembly { grid-template-columns: minmax(0,1fr); gap: 8px } #list { max-height: 320px } }
 </style>
 <header><h1 id="title"></h1><strong id="state"></strong><span id="revision"></span></header>
 <p id="pending"></p>
+<section id="visuals" hidden>
+  <h2>视觉审图 <small id="visual-count"></small></h2>
+  <div id="visual-tabs" role="tablist"></div>
+  <div id="visual-stage">
+    <img id="visual-img" alt="工程审图预览">
+    <p id="visual-caption"></p>
+  </div>
+</section>
 <section id="components" hidden>
   <h2>装配定位 <small id="size"></small></h2>
   <nav>
@@ -63,9 +77,9 @@ tr.active,tbody tr:hover { background: #fff0d5 }
 <script type="application/json" id="data">__FABLOOM_DATA__</script>
 <script>
 const byId = id => document.getElementById(id);
-const {name: productName, assessment, parts, width, height} = JSON.parse(byId('data').textContent);
+const {name: productName, assessment, schematic_layout: schematicLayout, visuals = [], parts, width, height} = JSON.parse(byId('data').textContent);
 const states = {pass:'通过', fail:'未通过', missing:'缺少证据', manual_review:'待复核'};
-const labels = {erc:'原生电气检查', contracts:'跨端契约', connectivity:'网表与焊盘', layout:'布局布线', production:'制造资料', 'constraints/contracts':'电气约束', 'constraints/layout':'布线约束'};
+const labels = {erc:'原生电气检查', schematic_layout:'原理图分区与版面', contracts:'跨端契约', connectivity:'网表与焊盘', layout:'布局布线', production:'制造资料', 'constraints/contracts':'电气约束', 'constraints/layout':'布线约束'};
 document.title = byId('title').textContent = productName + ' · 工程审查';
 byId('revision').textContent = '版本 ' + assessment.revision.slice(0,16);
 byId('revision').title = assessment.revision;
@@ -99,6 +113,30 @@ function addCheck(label, result, container = 'checks') {
   byId(container).append(detail);
 }
 for (const [key,result] of Object.entries(assessment.checks)) addCheck(labels[key] || key, result);
+if (schematicLayout) addCheck(labels.schematic_layout, schematicLayout);
+if (visuals.length) {
+  byId('visuals').hidden = false;
+  byId('visual-count').textContent = `· 共 ${visuals.length} 张（点击图片放大）`;
+  const tabs = byId('visual-tabs');
+  const img = byId('visual-img');
+  const caption = byId('visual-caption');
+  img.onclick = () => img.classList.toggle('zoomed');
+  visuals.forEach((item, idx) => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.textContent = item.title;
+    btn.onclick = () => {
+      tabs.querySelectorAll('button').forEach(node => node.classList.remove('active'));
+      btn.classList.add('active');
+      img.classList.remove('zoomed');
+      img.src = item.src;
+      img.alt = item.title;
+      caption.textContent = `${item.title} · 来源 ${item.source}`;
+    };
+    tabs.append(btn);
+    if (idx === 0) btn.click();
+  });
+}
 const trials = Object.values(assessment.trials);
 byId('trial-title').textContent = `实测判据 · ${Object.keys(assessment.criteria).length} 项 · 当前版本 ${trials.length} 份记录`;
 for (const rule of Object.values(assessment.criteria)) {

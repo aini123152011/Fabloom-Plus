@@ -10,15 +10,14 @@ from typing import Any
 
 from pydantic import AwareDatetime, Field, StrictFloat, model_validator
 
-from .adapters.kicad.author import Name, StrictModel
-from .adapters.kicad.read import digest, native_check
-from .checks import datasheet_inputs, review_design
+from .adapters.backend import kicad_erc
+from .checks import datasheet_inputs, easyeda_report, review_design
+from .core import PRODUCT_INPUT_DIRS, Name, StrictModel, digest
 from .production import verify_package
 from .project import (
     fingerprints,
     product_at,
     publish_directory,
-    sources,
     write_json,
     writer,
 )
@@ -136,16 +135,23 @@ def design_revision(project: Path) -> str:
         project / name
         for name in ("product.json", "spec.md", "sourcing.json", "qualification.json", "build.py")
     ]
-    for folder in (
-        "contracts",
-        "production",
-        "firmware",
-        "software",
-        "enclosure",
-        "simulation",
-        "easyeda",
-    ):
-        paths.extend((project / folder).rglob("*"))
+    for folder in PRODUCT_INPUT_DIRS:
+        base = project / folder
+        for directory, children, files in base.walk():
+            if folder in {"firmware", "software"}:
+                # 仅从自动发现中剔除构建产物，验收计划显式列出的镜像仍参与指纹计算。
+                children[:] = [
+                    d
+                    for d in children
+                    if d not in {".pio", ".gradle", "build", "managed_components"}
+                ]
+                files = [
+                    f
+                    for f in files
+                    if f != "local.properties"
+                    and f not in {"sdkconfig.watch", "sdkconfig.watch.old"}
+                ]
+            paths.extend(directory / f for f in files)
     plan = project / "qualification.json"
     if plan.is_file():
         paths.extend(
@@ -398,9 +404,13 @@ def assessment_details(project: Path) -> tuple[dict[str, Any], dict]:
             missing.append(f"{module} 模块的验收产物")
     if "simulation" in product.modules and not plan.circuits:
         missing.append("仿真电路")
-    sheet, _ = sources(project)
     design, checks = review_design(project)
-    checks["erc"] = native_check(sheet) if sheet.is_file() else {"status": "missing"}
+    if product.eda == "easyeda":
+        checks["erc"] = (
+            easyeda_report(project, "erc") if design["schematic"] else {"status": "missing"}
+        )
+    else:
+        checks["erc"] = kicad_erc(project, product.name)
     checks["production"] = verify_package(project, project / "production", design)
     for circuit in plan.circuits:
         checks[f"simulation/{circuit}"] = simulate(project, circuit)

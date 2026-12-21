@@ -7,8 +7,8 @@
 | 工程创建与持续改版 | 产品规格、决策、单写入者锁、快照与结构差异。[工程管理](../src/fabloom/project.py) | 候选变更是否符合需求 |
 | 手册与引脚 | 原文、表头、页码、单位和物理脚绑定，复算电气裕量。[手册提取](../src/fabloom/extraction.py) · [电气检查](../src/fabloom/electrical.py) | 原厂版本、脚注、外设复用和真实工况 |
 | 选型与成本 | 按基线网表核验料号与封装，计算包装、库存、阶梯价、备料与供应商费用。[采购与替代](../src/fabloom/sourcing.py) | 最新报价、交期和替代料适用性 |
-| 原理图与板图 | 组合单页计划，核对原生连接、布局、走线、回流和机械尺寸。[工作台检查](../src/fabloom/checks.py) · [改版](../src/fabloom/board.py) | 原生 ERC、DRC、图面与装配空间 |
-| 嘉立创 EDA | 核对官方导出的网表和归档，逐项比较实例、焊盘、文字及过孔。[专业版改版](../src/fabloom/easyeda_revision.py) | 在官方编辑器执行原生检查并确认图面 |
+| 原理图与板图 | 组合单页计划与虚线分区框，检查原理图分区/分隔线/朝向与按区裁图，核对原生连接、布局、走线、回流和机械尺寸。[工作台检查](../src/fabloom/checks.py) · [起草](../src/fabloom/drafting.py) · [改版](../src/fabloom/board.py) | 原生 ERC、DRC、图面与装配空间 |
+| 嘉立创 EDA | 支持原生目录、单/多页原理图、制造包复验与归档改版核查，逐项比较实例、焊盘、文字及过孔。[专业版适配](../src/fabloom/adapters/easyeda.py) · [专业版改版](../src/fabloom/easyeda_revision.py) | 在官方编辑器执行原生检查并确认图面 |
 | 仿真与制造 | 扫描 Ngspice 工况，复验制造层、钻孔、BOM、贴片坐标和局部钢网。[仿真](../src/fabloom/simulation.py) · [制造](../src/fabloom/production.py) | 模型适用范围、生产工艺和贴装方向 |
 | 固件、外壳、上位机与验收 | 校验跨端契约和交付文件摘要，按产品版本封存实测与复测链。[产品验收](../src/fabloom/acceptance.py) | 样板点亮、实物配合、协议和环境测试 |
 
