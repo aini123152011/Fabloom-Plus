@@ -1,81 +1,89 @@
-<h1 align="center">Fabloom-Plus</h1>
+# Fabloom-Plus
 
-<p align="center"><strong>让 AI 助手在本地硬件工程中核对电路、估算成本、追踪改版。</strong></p>
+[![npm 正式版](https://img.shields.io/npm/v/%40zzqbiv05cx%2Ffabloom?label=npm&color=cb3837)](https://www.npmjs.com/package/@zzqbiv05cx/fabloom) [![GitHub Release](https://img.shields.io/github/v/release/aini123152011/Fabloom-Plus?label=release&color=087e70)](https://github.com/aini123152011/Fabloom-Plus/releases/latest) [![构建与测试](https://github.com/aini123152011/Fabloom-Plus/actions/workflows/publish.yml/badge.svg?branch=main)](https://github.com/aini123152011/Fabloom-Plus/actions/workflows/publish.yml)
 
-<p align="center">
-  <a href="https://github.com/aini123152011/Fabloom-Plus/releases"><img alt="GitHub 发行版" src="https://img.shields.io/github/v/release/aini123152011/Fabloom-Plus?label=release&color=087e70"></a>
-  <a href="https://www.npmjs.com/package/@zzqbiv05cx/fabloom"><img alt="npm 最新正式版" src="https://img.shields.io/npm/v/%40zzqbiv05cx%2Ffabloom?label=npm&color=cb3837"></a>
-  <a href="https://github.com/aini123152011/Fabloom-Plus/actions/workflows/publish.yml"><img alt="构建与安装测试" src="https://github.com/aini123152011/Fabloom-Plus/actions/workflows/publish.yml/badge.svg?branch=main"></a>
-</p>
+**Fabloom-Plus 是面向 KiCad 10 和嘉立创 EDA 专业版的本地硬件工程工作台。** 在 Codex、Claude Code、Cursor、ZCode 等客户端里，你可以让 AI 助手查原厂手册、核对原理图和 PCB、估算整批采购费用，或复查投板文件。
 
-<p align="center">
-  <a href="#快速开始">快速开始</a> · <a href="#产品与任务">产品与任务</a> · <a href="docs/guide.md">使用手册</a> · <a href="docs/guide.md#命令和工具">命令索引</a> · <a href="docs/architecture.md">项目架构</a>
-</p>
+助手通过 Fabloom CLI 读取工程、调用官方工具。规格、设计决策、任务和检查记录都保存在产品目录里。换一个客户端打开同一工作区，也能查到上次为什么选这颗芯片、后来改过哪些连接、还有哪些测试待做。
 
-Fabloom-Plus 把 Codex、Claude Code、Cursor、ZCode 等 AI 助手接入 **KiCad 10** 和 **嘉立创 EDA 专业版** 工程。你用自然语言描述目标，助手通过 Fabloom CLI 读取工程文件、调用官方工具，把设计决策、检查结果和待办保存在产品目录里。换个客户端也可以接着做。
-
-> 把 USB-C 从板子前沿移到后沿。先核对外壳开孔、天线净空和走线，再列出需要改动的器件。按打样 5 块、量产 100 块分别估算采购费用。
-
-## 能用它解决什么问题
-
-| 工程问题 | Fabloom 提供的依据 |
-| --- | --- |
-| 两个方案哪个能满足预算？ | 按供电、功耗、板框和成本目标比较方案，列出硬性冲突与待确认项。[方案评估](docs/guide.md#方案探索与任务交接) |
-| 换一颗芯片会影响哪些引脚？ | 从原厂 PDF 提取带页码的引脚表草案，结合已确认的引脚定义和原生网表，检查复用、启动状态和电气裕量。[手册与约束](docs/guide.md#手册与工程约束) |
-| 改过的 PCB 还有哪些地方要查？ | 对照改版前的快照检查连接、布局与走线，结合 ERC、DRC 和分区图定位需要目视复核的位置。[改版与审图](docs/guide.md#新建与改版) |
-| 单板 BOM 达标，为什么整批还会超支？ | 通过嘉立创开放平台查询国内价格和库存，按起订量、包装倍数、阶梯价及上料费核算整批支出，列出缺价项。[询价与成本](docs/guide.md#采购与制造) |
-| 投板文件对应哪一版设计？ | 复核 Gerber、钻孔、BOM 和贴片坐标。制造资料通过核验后，可在离线报告中按位号定位器件，查看对应版本的实测记录。[制造与验收](docs/guide.md#实物验收与复测) |
+[快速开始](#快速开始) · [设计与改版](#设计与改版) · [成本核算](#成本核算) · [工程交接](#工程交接) · [使用手册](docs/guide.md) · [命令索引](docs/guide.md#命令和工具)
 
 ## 快速开始
 
-选择一种安装方式。想试用下文的产品模块和任务接续命令，可以直接安装当前源码版。
+准备 Node.js 18.17+ 和 [uv](https://docs.astral.sh/uv/getting-started/installation/)。已有带 `venv` 和 `pip` 的 Python 3.12+ 时，也可以直接搭配 Node.js 使用。首次启动会联网安装运行依赖。
 
-**npm 正式版**需要 Node.js 18.17+，以及 [uv](https://docs.astral.sh/uv/getting-started/installation/) 或带有 venv 和 pip 的 Python 3.12+。首次启动会联网安装运行依赖。若版本显示为 `1.0.0`，请参阅 [1.0.0 使用说明](https://github.com/aini123152011/Fabloom-Plus/tree/v1.0.0#快速开始)。
+在准备存放硬件产品的工作区根目录运行一次安装器。
+
+```sh
+npx @zzqbiv05cx/fabloom@latest init
+```
+
+安装器会预选检测到的客户端。用方向键移动、空格切换、回车确认。重新打开工作区后，直接把需求交给助手。
+
+> 用 Fabloom 在 products/fan 创建一块 USB-C 供电的双路 5 V 风扇控制板。首版只做硬件，打样 5 块，每块板的物料预算是 35 元。先比较两路风扇同时启动和错峰启动的供电要求，列出还需要我确认的参数。
+
+经常在终端操作时，可以全局安装 CLI。临时调用时，将下文命令中的 `fabloom` 替换为 `npx @zzqbiv05cx/fabloom@latest`。
 
 ```sh
 npm install -g @zzqbiv05cx/fabloom@latest
-fabloom --version
-```
-
-**当前源码版**（`1.2.0`）可用 Git 和 uv 安装。安装后运行 `fabloom --version` 确认终端使用的版本。
-
-```sh
-git clone https://github.com/aini123152011/Fabloom-Plus.git
-uv tool install --python 3.12 ./Fabloom-Plus
-```
-
-安装后，在存放硬件产品的目录中**接入工作区**。用方向键移动、空格选择客户端、回车确认。也可以用 `fabloom init --codex --zcode` 直接指定客户端。
-
-```sh
-fabloom init
+fabloom doctor --profile core
 fabloom status
 ```
 
-重新打开工作区，向助手描述产品和这次要做的事。
+`doctor` 检查内置技能和工程规则，`status` 列出当前工作区已接入的客户端、已安装版本和文件冲突。[Windows 安装说明](docs/guide.md#windows-快速开始) · [支持的客户端](docs/guide.md#多客户端接入)
 
-> 用 Fabloom 在 products/sensor 创建一款 USB-C 供电的桌面温湿度计。首版只做硬件，单板物料预算 35 元。先比较常亮屏和按键唤醒两种方案，把缺少的报价列出来。
+## 设计与改版
 
-## 产品与任务
+以这块风扇控制板为例，同一个产品可以在不同阶段交给助手处理。
 
-`fabloom init` 为当前工作区安装技能，`fabloom init products/sensor` 在新目录或空目录创建产品。默认使用 KiCad，嘉立创 EDA 专业版工程在创建时加 `--eda easyeda`。
-
-**安装全部 13 个技能后，新产品默认只启用硬件。** `fabloom-design` 根据当前任务选择技能。需要仿真、固件、外壳或上位机时，再为相应产品启用模块。
-
-| 想做什么 | 在工作区运行 |
+| 交给助手的任务 | 可以复核的结果 |
 | --- | --- |
-| 查看产品已启用的模块 | `fabloom modules list products/sensor` |
-| 把固件纳入交付范围 | `fabloom modules enable products/sensor firmware` |
-| 这次只继续硬件任务 | `fabloom continue products/sensor --only hardware` |
-| 只读取 PCB 阶段的硬件资料 | `fabloom context products/sensor --stage pcb --only hardware` |
-| 停用固件、外壳和上位机，保留已有文件与任务 | `fabloom modules disable products/sensor firmware enclosure companion` |
+| 比较两种启动方式 | 按供电能力、启动电流和功耗预算比较候选方案，列出缺少的风扇参数和选型依据。[方案评估](docs/guide.md#方案探索与任务交接) |
+| 确认风扇测速信号能否直连主控 | 在原厂 PDF 中定位引脚表和电压限值，按已确认的电气约束核对原生网表、引脚复用和启动状态。[手册与电气检查](docs/guide.md#手册与工程约束) |
+| 把 USB-C 从前沿移到后沿 | 改版前保存快照，改版后比较器件位置和连接，结合板面图复查电源走线、回流和开孔位置。[快照与改版](docs/guide.md#新建与改版) |
+| 确认工厂拿到的是最新一版 | 对照当前工程复验 Gerber、钻孔、BOM 和贴片坐标。复验通过且板框可定位时，可在离线报告里按位号查找器件。[制造复验](docs/guide.md#采购与制造) · [报告与实测](docs/guide.md#实物验收与复测) |
 
-`modules` 把交付范围保存在 `product.json`。`--only` 只对当前命令生效。下次打开产品目录时，运行 `fabloom continue` 可以查看上次交接后的改动、待复查项和下一步要读取的资料。[模块与任务范围](docs/guide.md#产品范围和单次任务)
+### 选择 EDA 工具
 
-## 工具与文档
+在本机安装对应的官方软件。`fabloom init` 配置工作区，`fabloom init <产品目录>` 创建产品。手动建产品时，给它一个新目录或空目录，按所用编辑器选择一行。
 
-核心环境可用 `fabloom doctor --profile core` 检查。绘图时使用相应的官方编辑器，电路仿真按需安装 Ngspice。
+| 编辑器 | 新建产品 | 检查工具 |
+| --- | --- | --- |
+| [KiCad 10](https://www.kicad.org/download/) | `fabloom init products/fan` | `fabloom doctor --profile kicad` |
+| [嘉立创 EDA 专业版](https://pro.lceda.cn/) | `fabloom init products/fan --eda easyeda` | `fabloom doctor --profile easyeda` |
 
-- **KiCad 10** 用 `fabloom doctor --profile kicad` 检查 `kicad-cli`，保存工程后可导出网表并运行原生检查。[KiCad 下载](https://www.kicad.org/download/)
-- **嘉立创 EDA 专业版** 用 `fabloom doctor --profile easyeda` 检查 `lceda-pro` 和编辑器连接。在专业版中执行 ERC、DRC，导出 ENET 网表和工程归档供 Fabloom 复核。[专业版下载](https://pro.lceda.cn/) · [工程接入](docs/guide.md#嘉立创-eda-专业版)
+KiCad 工程保存后，Fabloom 通过 `kicad-cli` 导出网表并运行 ERC 和 DRC。嘉立创工程在专业版里执行原生检查，再由 Fabloom 核对 ENET 网表、工程归档和检查结果。需要扫描负载或阻容公差时，启用 `simulation` 模块并安装 Ngspice。[官方工具配置](docs/guide.md#官方工具) · [嘉立创工程接入](docs/guide.md#嘉立创-eda-专业版)
 
-[客户端配置](docs/guide.md#多客户端接入) · [升级与卸载](docs/guide.md#日常维护) · [功能核查](docs/design-audit.md) · [开发与验证](docs/guide.md#开发与验证) · [发行流程](docs/guide.md#软件发布) · [反馈问题](https://github.com/aini123152011/Fabloom-Plus/issues)
+## 成本核算
+
+**单板 BOM 计入实际装用的器件，整批采购按实际需要购买的数量计价。** 假设每块板用 2 个风扇连接器，单价 0.80 元，最少买 20 个。打样 5 块只用 10 个，单板装用成本是 1.60 元，采购却要花 16 元，分摊到每块样板是 3.20 元。
+
+准备好工程网表和 `sourcing.json` 报价清单后，可以用同一份报价比较打样 5 块和生产 100 块的成本。
+
+```sh
+fabloom cost products/fan --quantity 5 --also 100 --bom-budget 35
+```
+
+Fabloom 会按备料损耗、起订量、包装倍数和阶梯价计算采购额。配置嘉立创开放平台后可查询国内商城与贴片仓的价格、库存，也可导入本地报价。上料费、裸板、加工和运费按批次计入。报价有缺项时，查看 `known_total` 和 `missing`，分别核对已知小计和待询项。[国内询价](docs/guide.md#嘉立创国内询价) · [成本目标与降本分析](docs/guide.md#成本目标与降本分析)
+
+## 工程交接
+
+工作区一次安装 13 个技能，由 `fabloom-design` 按任务调用。**新产品默认只做硬件。** 同一工作区里的不同产品可以分别启用仿真、固件、外壳和上位机。
+
+> 继续风扇控制板。我手动移动了 USB-C，这次只检查 PCB。列出上次交接后变动的文件、需要重做的检查，以及还有效的测试记录。
+
+在终端也可以限定这次工作的范围。
+
+```sh
+fabloom continue products/fan --only hardware
+fabloom context products/fan --stage pcb --only hardware
+```
+
+`continue` 返回当前任务、文件变化和待复查项。`context` 读取指定阶段的规格、规则与工程资料。`--only` 仅对当前命令生效。
+
+当产品确定要交付固件时，运行 `fabloom modules enable products/fan firmware`。Fabloom 会更新 `product.json` 并补齐固件目录和引脚表。以后用 `modules disable` 停用模块时，已有文件、任务和实测记录都会保留。[产品范围](docs/guide.md#产品范围和单次任务) · [变更影响与阶段自检](docs/guide.md#任务上下文变更影响和阶段自检)
+
+## 维护与开发
+
+- 给已有工作区增加客户端时运行 `fabloom setup`。升级全局 CLI 后，在各工作区用 `fabloom update --dry-run` 预览文件变动，确认后运行 `fabloom update`。[升级、修复与卸载](docs/guide.md#日常维护)
+- 从源码开发时，在仓库根目录运行 `uv sync --locked`，再用 `uv run fabloom --help` 查看命令。技能源文件位于 `skills/`，Python 核心位于 `src/fabloom/`。[架构与目录](docs/architecture.md) · [开发与验证](docs/guide.md#开发与验证) · [问题反馈](https://github.com/aini123152011/Fabloom-Plus/issues)
