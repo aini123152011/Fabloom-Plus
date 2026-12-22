@@ -9,13 +9,25 @@ import httpx
 import pytest
 from typer.testing import CliRunner
 
-from fabloom.checks import check_constraints
 from fabloom.cli import app
-from fabloom.datasheets import Citation, fetch_datasheet, pdf_path, search_datasheets
-from fabloom.electrical import Electrical, Report, check_electrical
-from fabloom.project import initialize, sources, write_json
-from fabloom.routing import Routing, check_routing
-from fabloom.simulation import Limits, corners, lowpass_deck, parameterize, simulate
+from fabloom.core.storage import write_json
+from fabloom.engineering.electrical import check_electrical
+from fabloom.engineering.routing import check_routing
+from fabloom.engineering.simulation import (
+    Limits,
+    corners,
+    lowpass_deck,
+    parameterize,
+    simulate,
+    simulate_circuit,
+)
+from fabloom.models.documents import Citation, pdf_path
+from fabloom.models.electrical import Electrical
+from fabloom.models.evidence import Report
+from fabloom.models.routing import Routing
+from fabloom.project import initialize, inspect_design, sources
+from fabloom.sourcing.datasheets import fetch_datasheet, search_datasheets
+from fabloom.verification import check_constraints
 
 SPICE = pytest.mark.skipif(not shutil.which("ngspice"), reason="需要 Ngspice")
 
@@ -34,7 +46,7 @@ def test_pdf_search_and_import(tmp_path: Path, manual: bytes) -> None:
         content=manual,
         request=httpx.Request("GET", source),
     )
-    with patch("fabloom.datasheets.httpx.stream") as request:
+    with patch("fabloom.sourcing.datasheets.httpx.stream") as request:
         request.return_value.__enter__.return_value = response
         imported = fetch_datasheet(tmp_path, source, "sensor.pdf")
         with pytest.raises(FileExistsError):
@@ -380,7 +392,7 @@ def test_rc_tolerance(tmp_path: Path, rc_sheet: dict) -> None:
     criteria = rc_limits()
     criteria.tolerances_pct = {"R1": 1, "C1": 5}
     write_json(folder / "inputs.json", criteria.model_dump(mode="json"))
-    with patch("fabloom.simulation.schematic_data", return_value=rc_sheet):
+    with patch("fabloom.adapters.kicad.backend.schematic_data", return_value=rc_sheet):
         result = simulate(tmp_path, "inputs")
     assert result["status"] == "pass", result
     assert len(result["cases"]) == 5
@@ -389,3 +401,93 @@ def test_rc_tolerance(tmp_path: Path, rc_sheet: dict) -> None:
     assert result["extrema"]["out_t50"] == pytest.approx(
         [nominal * 0.99 * 0.95, nominal * 1.01 * 1.05], rel=0.001
     )
+
+
+def test_rc_sources(tmp_path: Path, rc_sheet: dict) -> None:
+    """拒绝过期网表和缺少原生符号的自动提取请求。
+
+    Args:
+        tmp_path: 两种编辑器的临时产品目录。
+        rc_sheet: 有效的低通支路网表。
+    """
+    for eda in ("kicad", "easyeda"):
+        root = tmp_path / eda
+        initialize(root, eda=eda, full=True)
+        write_json(root / "simulation/filter.json", rc_limits().model_dump(mode="json"))
+        sources(root)[0].write_text("changed", encoding="utf-8")
+    with patch("fabloom.engineering.simulation.shutil.which", return_value="ngspice"):
+        with pytest.raises(ValueError, match="原理图已变化"):
+            simulate_circuit(tmp_path / "kicad", "filter", dict(rc_sheet, sha256="old"))
+        result = simulate(tmp_path / "easyeda", "filter")
+        assert result["status"] == "missing" and ".cir" in result["reason"]
+
+
+@SPICE
+def test_easyeda_rc(tmp_path: Path) -> None:
+    """通过真实 Ngspice 检查 ENET、非数字端点、公差、属性歧义及失效输入。
+
+    Args:
+        tmp_path: 临时产品目录。
+    """
+    initialize(tmp_path, "demo", eda="easyeda", full=True)
+    criteria = rc_limits()
+    criteria.tolerances_pct = {"R1": 1, "C1": 5}
+    (tmp_path / "spec.md").unlink()
+    write_json(tmp_path / "simulation/filter.json", criteria.model_dump(mode="json"))
+    page = {"project": "demo", "document": "top", "components": {}, "pins": {}}
+    parts = {}
+    for ref, attr, pins in [
+        ("TP1", {}, {"1": "IN"}),
+        ("U1", {}, {"1": "OUT"}),
+        ("R1", {"Resistance": "1kΩ"}, {"A": "OUT", "B": "IN"}),
+        ("C1", {"容值": "100nF"}, {"1": "GND", "2": "OUT"}),
+    ]:
+        code = f"C{len(parts) + 1}"
+        page["components"][ref] = code
+        page["pins"].update({f"{ref}.{number}": net for number, net in pins.items()})
+        parts[ref] = {
+            "props": {
+                "Unique ID": ref,
+                "Designator": ref,
+                "Supplier Part": code,
+                "Name": "display",
+                **attr,
+            },
+            "pinInfoMap": {number: {"number": number, "net": net} for number, net in pins.items()},
+        }
+    write_json(tmp_path / "contracts/easyeda.json", page)
+    path = sources(tmp_path)[0]
+    data = {"version": "2.0.0", "components": parts}
+    write_json(path, data)
+    run = CliRunner().invoke(app, ["simulate", str(tmp_path), "filter"], catch_exceptions=False)
+    assert run.exit_code == 0, run.output
+    result = json.loads(run.stdout)
+    assert len(result["cases"]) == 5
+    assert result["measurements"]["out_t50"] == pytest.approx(69.315e-6, rel=0.001)
+    assert result["extrema"]["out_t50"] == pytest.approx(
+        [69.315e-6 * 0.99 * 0.95, 69.315e-6 * 1.01 * 1.05], rel=0.001
+    )
+    sheet = inspect_design(tmp_path)["schematic"]
+    assert sheet["sha256"] == result["source_sha256"]
+    with patch(
+        "fabloom.adapters.easyeda.backend.EasyEdaBackend.read_rc_sheet", side_effect=AssertionError
+    ):
+        assert simulate_circuit(tmp_path, "filter", sheet) == result
+    props = parts["R1"]["props"]
+    props["阻值"] = "2kΩ"
+    path.write_text(json.dumps(data), encoding="utf8")
+    with pytest.raises(ValueError, match="已变化"):
+        simulate_circuit(tmp_path, "filter", sheet)
+    assert simulate(tmp_path, "filter")["status"] == "missing"
+    props.pop("Resistance")
+    props["Name"] = props.pop("阻值")
+    path.write_text(json.dumps(data), encoding="utf8")
+    assert simulate(tmp_path, "filter")["status"] == "missing"
+    props["Resistance"] = "100nF"
+    path.write_text(json.dumps(data), encoding="utf8")
+    with pytest.raises(ValueError, match="标称值"):
+        simulate(tmp_path, "filter")
+    parts["R1"]["pinInfoMap"]["A"]["net"] = "GND"
+    path.write_text(json.dumps(data), encoding="utf8")
+    with pytest.raises(ValueError, match="不一致"):
+        simulate(tmp_path, "filter")

@@ -41,7 +41,7 @@ packages = ["src/fabloom"]
 [tool.hatch.build.targets.sdist]
 include = [
     "/src/fabloom/**/*.py",
-    "/src/fabloom/report.html",
+    "/src/fabloom/reporting/report.html",
     "/skills/fabloom-*/SKILL.md",
     "/skills/fabloom-*/references/*.md",
     "/knowledge/lessons/*.md",
@@ -52,7 +52,7 @@ include = [
 
 [tool.ruff]
 line-length = 100
-extend-exclude = [".work"]
+extend-exclude = [".work", "./products", "./output"]
 
 [tool.ruff.lint]
 select = ["E4", "E7", "E9", "F", "I", "B", "UP", "D"]

@@ -1,0 +1,237 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Fabloom 工程审查</title>
+<style>
+* { box-sizing: border-box }
+body { margin: 0 auto; max-width: 1220px; padding: 24px; color: #172d35; font: 15px/1.6 Inter,"Microsoft YaHei",sans-serif; overflow-wrap: anywhere }
+h1,h2,p { margin: 0 0 12px }
+h1 { font-size: 24px }
+h2 { margin-top: 24px; font-size: 19px }
+header,nav { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap }
+header { border-bottom: 2px solid #204f55; margin-bottom: 12px }
+header span { color: #375862; overflow-wrap: anywhere }
+header span, #selection, #count, table { font-variant-numeric: tabular-nums }
+#pending { color: #744800 }
+details { border-top: 1px solid #d5dfde; padding: 6px 0 }
+summary { cursor: pointer }
+summary strong { display: inline-block; width: 90px }
+[data-state=pass] { color: #007255 }
+[data-state=fail] { color: #aa2e17 }
+[data-state=missing],[data-state=manual_review] { color: #895400 }
+pre { white-space: pre-wrap; overflow-wrap: anywhere; background: #f2f6f5; padding: 12px }
+input,select,button { max-width: 100%; font: inherit; color: inherit; padding: 5px 9px; border: 1px solid #849ca2; background: white; border-radius: 4px }
+input[type=checkbox] { width: 17px; height: 17px; accent-color: #007255; vertical-align: middle }
+button,select,input[type=checkbox],tbody tr { cursor: pointer }
+#assembly { display: grid; grid-template-columns: 36% minmax(0,1fr); align-items: start; gap: 22px; margin-top: 16px }
+#board { position: relative; margin: 12px; background: #e3f0ec; border: 2px solid #28594c; border-radius: 6px }
+#board button,#board i { position: absolute; transform: translate(-50%,-50%) }
+#board i { width: 4px; height: 4px; background: #a78838; pointer-events: none }
+#board button { border: 2px solid white; background: #196551; width: 13px; height: 13px; border-radius: 50%; padding: 0 }
+#board button.active { outline: 3px solid #b94115; z-index: 1; background: #ffbd70 }
+#list { overflow: auto; max-height: 450px }
+table { border-collapse: collapse; width: 100%; text-align: left; white-space: nowrap }
+th,td { padding: 6px 9px; border-bottom: 1px solid #d5dfde }
+th { background: #f0f4f5; position: sticky; top: 0 }
+tr.active,tbody tr:hover { background: #fff0d5 }
+#selection { min-height: 50px }
+#criteria { padding-left: 24px }
+#criteria li { padding: 4px 0 }
+#criteria span { color: #375862; font-weight: 600 }
+#visual-tabs { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 10px }
+#visual-tabs button.active { background: #204f55; color: white; border-color: #204f55 }
+#visual-stage { border: 1px solid #c6d6d5; border-radius: 6px; background: #f8fbfa; padding: 10px; overflow: auto }
+#visual-img { display: block; max-width: 100%; height: auto; margin: 0 auto; cursor: zoom-in }
+#visual-img.zoomed { max-width: none; width: 180%; cursor: zoom-out }
+#visual-caption { color: #375862; font-size: 13px; margin: 8px 0 0 }
+@media(max-width:760px) { body { padding: 14px } #assembly { grid-template-columns: minmax(0,1fr); gap: 8px } #list { max-height: 320px } }
+</style>
+<header><h1 id="title"></h1><strong id="state"></strong><span id="revision"></span></header>
+<p id="pending"></p>
+<p id="visual-warnings" hidden></p>
+<section id="visuals" hidden>
+  <h2>视觉审图 <small id="visual-count"></small></h2>
+  <div id="visual-tabs" role="tablist"></div>
+  <div id="visual-stage">
+    <img id="visual-img" alt="工程审图预览">
+    <p id="visual-caption"></p>
+  </div>
+</section>
+<section id="components" hidden>
+  <h2>装配定位 <small id="size"></small></h2>
+  <nav>
+    <input type="search" id="search" placeholder="位号、型号、料号或封装" aria-label="筛选器件">
+    <select id="side" aria-label="板面"><option value="F.Cu">顶面</option><option value="B.Cu">底面 · 镜像</option></select>
+    <span id="count" aria-live="polite"></span>
+  </nav>
+  <div id="assembly">
+    <div><div id="board"></div><p id="selection" aria-live="polite"></p></div>
+    <div id="list"><table><thead><tr><th>核对</th><th>位号</th><th>数值</th><th>型号</th><th>料号</th><th>角度</th></tr></thead><tbody id="rows"></tbody></table></div>
+  </div>
+</section>
+<h2>工程检查</h2>
+<section id="checks"></section>
+<h2 id="trial-title"></h2>
+<ol id="criteria"></ol>
+<section id="trials"></section>
+<script type="application/json" id="data">__FABLOOM_DATA__</script>
+<script>
+const byId = id => document.getElementById(id);
+const {name: productName, assessment, visuals = [], visual_warnings = [], parts, width, height} = JSON.parse(byId('data').textContent);
+const states = {pass:'通过', fail:'未通过', missing:'缺少证据', manual_review:'待复核'};
+const labels = {erc:'原生电气检查', schematic_layout:'原理图分区与版面', contracts:'跨端契约', connectivity:'网表与焊盘', layout:'布局布线', production:'制造资料', 'constraints/contracts':'电气约束', 'constraints/layout':'布线约束'};
+document.title = byId('title').textContent = productName + ' · 工程审查';
+byId('revision').textContent = '版本 ' + assessment.revision.slice(0,16);
+byId('revision').title = assessment.revision;
+byId('state').textContent = states[assessment.status];
+byId('state').dataset.state = assessment.status;
+byId('pending').textContent = assessment.missing.join(' · ');
+/**
+ * 将诊断与原始证据关联，保留可展开的完整结果。
+ *
+ * Args:
+ *     label: 工程阶段或样板标识。
+ *     result: 同版本的原始检查结果。
+ *     container: 目标区域，默认放入工程检查。
+ *     reviewed: 当前版本的实测签认已覆盖本项提示。
+ */
+function addCheck(label, result, container = 'checks', reviewed = false) {
+  const detail = document.createElement('details');
+  const summary = document.createElement('summary');
+  const state = document.createElement('strong');
+  state.dataset.state = reviewed ? 'pass' : result.status || '';
+  state.textContent = reviewed ? '已签认' : states[result.status] || '记录';
+  summary.append(state, label);
+  detail.append(summary);
+  const messages = [
+    ...(result.reason ? [result.reason] : []),
+    ...(result.issues || []),
+    ...(result.missing || []),
+    ...(Array.isArray(result.manual_review) ? result.manual_review : []),
+  ];
+  for (const message of messages) {
+    const line = document.createElement('p');
+    line.textContent = typeof message === 'string' ? message : JSON.stringify(message);
+    detail.append(line);
+  }
+  const raw = document.createElement('pre');
+  raw.textContent = JSON.stringify(result, null, 2);
+  detail.append(raw);
+  byId(container).append(detail);
+}
+for (const [key, result] of Object.entries(assessment.checks)) {
+  addCheck(labels[key] || key, result, 'checks', assessment.reviewed_checks?.includes(key));
+}
+if (visual_warnings.length) {
+  byId('visual-warnings').hidden = false;
+  byId('visual-warnings').textContent = visual_warnings.join(' ');
+}
+if (visuals.length) {
+  byId('visuals').hidden = false;
+  byId('visual-count').textContent = `· 共 ${visuals.length} 张（点击图片放大）`;
+  const tabs = byId('visual-tabs');
+  const img = byId('visual-img');
+  const caption = byId('visual-caption');
+  img.onclick = () => img.classList.toggle('zoomed');
+  visuals.forEach((item, idx) => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.textContent = item.title;
+    btn.onclick = () => {
+      tabs.querySelectorAll('button').forEach(node => node.classList.remove('active'));
+      btn.classList.add('active');
+      img.classList.remove('zoomed');
+      img.src = item.src;
+      img.alt = item.title;
+      caption.textContent = `${item.title} · 来源 ${item.source}`;
+    };
+    tabs.append(btn);
+    if (idx === 0) btn.click();
+  });
+}
+const trials = Object.values(assessment.trials);
+byId('trial-title').textContent = `实测判据 · ${Object.keys(assessment.criteria).length} 项 · 当前版本 ${trials.length} 份记录`;
+for (const rule of Object.values(assessment.criteria)) {
+  const item = document.createElement('li');
+  const range = document.createElement('span');
+  range.textContent = rule.unit === 'bool' ? '须通过' : `${rule.minimum} 至 ${rule.maximum} ${rule.unit}`;
+  item.append(rule.description, ' · ', range);
+  byId('criteria').append(item);
+}
+for (const trial of trials) addCheck(`${trial.lot} / ${trial.sample}`, trial, 'trials');
+if (assessment.stale.length) addCheck('历史版本记录', {stale: assessment.stale}, 'trials');
+const checked = new Set();
+const board = byId('board');
+/** 汇总当前页面两面的核对数，筛选时保留本页状态。 */
+function progress() {
+  byId('count').textContent = `本页已核对 ${checked.size} / ${parts.length}`;
+}
+/**
+ * 将板框上的物理坐标转换为按板面观察的相对位置。
+ *
+ * Args:
+ *     node: 器件标记或焊盘中心。
+ *     point: 从板框左上角起算的毫米坐标。
+ *     side: 原生铜层名，底面沿水平方向镜像。
+ */
+function locate(node, point, side) {
+  const [x,y] = point;
+  node.style.left = (side === 'F.Cu' ? x : width-x) / width * 100 + '%';
+  node.style.top = y / height * 100 + '%';
+  board.append(node);
+}
+/** 根据板面和检索词同步刷新装配表与器件位置。 */
+function populate() {
+  const side = byId('side').value;
+  const query = byId('search').value.trim().toLowerCase();
+  const rows = byId('rows');
+  rows.replaceChildren();
+  board.replaceChildren();
+  const visible = parts.filter(part => part.side === side &&
+    [part.ref,part.mpn,part.code,part.value,part.footprint].some(value => value.toLowerCase().includes(query)));
+  byId('selection').textContent = visible.length ? '' : '当前板面没有匹配器件';
+  for (const part of visible) {
+    const [x,y] = part.at;
+    const marker = document.createElement('button');
+    marker.title = part.ref;
+    marker.setAttribute('aria-label',part.ref);
+    for (const point of part.pads) locate(document.createElement('i'), point, side);
+    locate(marker, part.at, side);
+    const row = rows.insertRow();
+    const box = document.createElement('input');
+    box.type = 'checkbox';
+    box.setAttribute('aria-label','核对 ' + part.ref);
+    box.checked = checked.has(part.ref);
+    box.onchange = () => {
+      if (box.checked) checked.add(part.ref);
+      else checked.delete(part.ref);
+      progress();
+    };
+    row.insertCell().append(box);
+    for (const field of [part.ref,part.value,part.mpn,part.code,part.angle + '°']) row.insertCell().textContent = field;
+    /** 联动当前行和板上位号，始终显示原始板框坐标。 */
+    function select() {
+      document.querySelectorAll('.active').forEach(node => node.classList.remove('active'));
+      marker.classList.add('active');
+      row.classList.add('active');
+      byId('selection').textContent = `${part.ref} · ${part.footprint} · 板框坐标 (${x}, ${y}) mm`;
+    }
+    row.onclick = select;
+    box.onfocus = select;
+    marker.onclick = () => { select(); row.scrollIntoView({block:'nearest'}); };
+    if (part === visible[0]) select();
+  }
+}
+if (parts.length) {
+  byId('components').hidden = false;
+  byId('size').textContent = `· ${width} × ${height} mm`;
+  board.style.aspectRatio = `${width} / ${height}`;
+  byId('side').value = parts[0].side;
+  byId('search').oninput = populate;
+  byId('side').onchange = populate;
+  populate();
+  progress();
+}
+</script>
+</html>

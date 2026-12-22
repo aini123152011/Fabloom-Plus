@@ -9,6 +9,8 @@ dist/
 *-backups/
 ~*.tmp
 .work/
+/products/
+/output/
 .easyeda/
 wifi.json
 packages/cli/runtime/

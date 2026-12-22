@@ -9,11 +9,15 @@ from unittest.mock import patch
 import pytest
 from typer.testing import CliRunner
 
-from fabloom import checks, report
-from fabloom.board import BoardPlan, choose_positions
 from fabloom.cli import app
-from fabloom.modules import Composition
-from fabloom.production import manufacture
+from fabloom.design.board import choose_positions
+from fabloom.design.modules import Composition
+from fabloom.manufacturing import manufacture
+from fabloom.models import Mechanical
+from fabloom.models.pcb import BoardPlan
+from fabloom.models.schematic import Zone
+from fabloom.reporting import report
+from fabloom.verification import inputs, review_design
 
 KICAD = pytest.mark.skipif(
     not shutil.which(os.getenv("KICAD_CLI", "kicad-cli")), reason="需要 KiCad"
@@ -54,6 +58,13 @@ def test_compose(tmp_path: Path, drawing: dict) -> None:
     assert drawing["parts"][2]["fields"]["Reference"] == [10, 113.6]
     assert drawing["wires"][3] == ["P10.2", [15, 121.6], "P20.2"]
     assert drawing["notes"][1]["at"] == [10, 116.6]
+    framed = Composition.model_validate(data)
+    framed.instances[0].frame = framed.instances[1].frame = True
+    framed.blocks["pair"].wires[0].insert(1, (155.0, 20.0))
+    framed.zones = [Zone(name="pair_2", title="预留", bounds=(180, 10, 200, 30))]
+    expanded = framed.expand()
+    assert [zone.name for zone in expanded.zones] == ["pair", "pair_3", "pair_2"]
+    assert expanded.zones[0].bounds[2] == 165.0
     invalid = Composition.model_validate(data)
     invalid.instances[1].refs["P1"] = "P1"
     with pytest.raises(ValueError, match="位号重复"):
@@ -81,7 +92,7 @@ def test_placement_search() -> None:
         "vias": [],
         "mechanical": None,
     }
-    size = checks.Mechanical.model_validate(
+    size = Mechanical.model_validate(
         {"width_mm": 20, "height_mm": 10, "anchors": {"P1": {"x_mm": 2.5, "y_mm": 5}}}
     )
     plan = BoardPlan.model_validate(
@@ -128,15 +139,15 @@ def test_report_and_revision(tmp_path: Path, product: Path, qualification: Path)
     with pytest.raises(ValueError, match="验收输入"):
         report.review_report(root, root / "production/file.html")
     mechanical = root / "contracts/mechanical.json"
-    context = checks.get_project_context(root)
+    context = inputs.get_project_context(root)
     size = json.loads(mechanical.read_bytes())
     size["width_mm"] += 1
     mechanical.write_text(json.dumps(size), encoding="utf8")
     with patch.object(
-        checks, "get_project_context", side_effect=[context, checks.get_project_context(root)]
+        inputs, "get_project_context", side_effect=[context, inputs.get_project_context(root)]
     ):
         with pytest.raises(ValueError, match="复核期间"):
-            checks.review_design(root)
+            review_design(root)
     rejected = report.review_report(root, tmp_path / "changed.html")
     assert rejected["status"] == "fail" and rejected["assembly_count"] == 0
 

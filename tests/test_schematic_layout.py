@@ -11,22 +11,18 @@ import pytest
 from pydantic import ValidationError
 from typer.testing import CliRunner
 
-from fabloom import project, report
+from fabloom import project
 from fabloom.adapters import easyeda
-from fabloom.adapters.kicad.author import Drawing
-from fabloom.checks import check_schematic_layout, get_design_rules
 from fabloom.cli import app
-from fabloom.drafting import draft_contracts
-from fabloom.modules import Composition
+from fabloom.design.drafting import draft_contracts
+from fabloom.design.modules import Composition
+from fabloom.models.schematic import Drawing
+from fabloom.reporting import report
+from fabloom.rules import get_design_rules
+from fabloom.verification import check_schematic_layout
 
 KICAD = pytest.mark.skipif(
     not shutil.which(os.getenv("KICAD_CLI", "kicad-cli")), reason="需要 KiCad"
-)
-# 最小 1×1 合法 PNG 字节，供离线报告视觉嵌入测试使用。
-TINY_PNG = (
-    b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01"
-    b"\x08\x02\x00\x00\x00\x90wS\xde\x00\x00\x00\x0cIDATx\x9cc\xf8\xff\xff"
-    b"?\x00\x05\xfe\x02\xfeA\xe2\x1b\x8c\x00\x00\x00\x00IEND\xaeB`\x82"
 )
 
 
@@ -275,6 +271,9 @@ def test_kicad_render_zones(product: Path) -> None:
     assert rendered.exit_code == 0, rendered.output
     data = json.loads(rendered.stdout)
     assert len(data["zones"]) == 2
+    manifest = json.loads(Path(data["manifest"]).read_bytes())
+    assert manifest["images"][0]["bounds_mm"] == data["zones"][0]["bounds"]
+    assert manifest["images"][0]["sheet"] == sheet.name
     assert all(Path(img).read_bytes().startswith(b"\x89PNG") for img in data["images"])
 
 
@@ -413,7 +412,9 @@ def test_easyeda_multisheet_and_zoning(tmp_path: Path, qualification: Path) -> N
     failed = json.loads(assessment.stdout)
     assert failed["checks"]["schematic_layout"] == layout_fail
     output = tmp_path / "zoning.html"
-    with patch("fabloom.acceptance.check_schematic_layout", wraps=check_schematic_layout) as layout:
+    with patch(
+        "fabloom.acceptance.assessment.check_schematic_layout", wraps=check_schematic_layout
+    ) as layout:
         generated = runner.invoke(app, ["report", str(root), str(output)])
     assert generated.exit_code == 1, generated.stdout
     assert layout.call_count == 1
@@ -427,6 +428,27 @@ def test_easyeda_multisheet_and_zoning(tmp_path: Path, qualification: Path) -> N
     layout_pass = check_schematic_layout(root)
     assert layout_pass["status"] == "pass", layout_pass
     assert [box["title"] for box in layout_pass["sheets"][0]["boxes"]] == ["区一", "区二"]
+    # 专业版 4.1 导出的图纸以负 Y 记录页面，框内下方还可能有说明文字。
+    sheet_file = hardware / "P1.esch2"
+    original = sheet_file.read_text(encoding="utf8")
+    rows = []
+    for line in original.splitlines():
+        header, data = line.removesuffix("|").split("||")
+        item = json.loads(data)
+        for key in ("dotY1", "dotY2", "y"):
+            if key in item:
+                item[key] *= -1
+        if "strokeStyle" in item:
+            item["strokeStyle"] = "SHORT_DASH"
+        rows.append(header + "||" + json.dumps(item) + "|")
+    rows.append('{"type":"TEXT","id":"note"}||{"x":90,"y":-90,"value":"说明"}|')
+    sheet_file.write_text("\n".join(rows), encoding="utf8")
+    boxes = check_schematic_layout(root)["sheets"][0]["boxes"]
+    assert [(box["style"], box["title"]) for box in boxes] == [
+        ("dashed", "区一"),
+        ("dashed", "区二"),
+    ]
+    sheet_file.write_text(original, encoding="utf8")
     corrected = runner.invoke(app, ["assess", str(root)])
     assert corrected.exit_code == 2
     assert json.loads(corrected.stdout)["checks"]["schematic_layout"] == layout_pass
@@ -452,16 +474,17 @@ def test_missing_schematic_evidence(tmp_path: Path, qualification: Path) -> None
     assert summary["status"] == "missing" and summary["missing"] == assessment["missing"]
 
 
-def test_draft_contracts_and_report_visuals(tmp_path: Path) -> None:
+def test_draft_contracts_and_report_visuals(tmp_path: Path, tiny_png: bytes) -> None:
     """验证从原生工程起草契约骨架与离线报告内嵌审图预览及 EasyEDA 装配兼容。
 
     Args:
         tmp_path: 临时产品目录。
+        tiny_png: 未登记的手工图片。
     """
     root = tmp_path / "draft-demo"
     project.initialize(root, "demo", eda="easyeda")
     (root / "audit").mkdir(exist_ok=True)
-    (root / "audit/schematic.png").write_bytes(TINY_PNG)
+    (root / "audit/schematic.png").write_bytes(tiny_png)
     (root / "sourcing.json").write_text(
         json.dumps(
             {
@@ -502,7 +525,7 @@ def test_draft_contracts_and_report_visuals(tmp_path: Path) -> None:
             "pad_centers_mm": {"U1.1": [[11.0, 18.0]]},
         },
     }
-    with patch("fabloom.drafting.inspect_design", return_value=fake_design):
+    with patch("fabloom.design.drafting.inspect_design", return_value=fake_design):
         draft_dir = tmp_path / "drafts"
         result = draft_contracts(root, draft_dir)
     assert result["status"] == "manual_review"
@@ -510,6 +533,10 @@ def test_draft_contracts_and_report_visuals(tmp_path: Path) -> None:
     assert (draft_dir / "schematic-zones.json").is_file()
     assert (draft_dir / "pinmap.json").is_file()
     assert (draft_dir / "mechanical.json").is_file()
+    offers = json.loads((draft_dir / "sourcing.json").read_bytes())["offers"]
+    assert offers and all(
+        item["stock"] is None and item["library"] == "other" for item in offers.values()
+    )
 
     assessment = {
         "status": "manual_review",
@@ -526,67 +553,9 @@ def test_draft_contracts_and_report_visuals(tmp_path: Path) -> None:
         patch.object(report, "design_revision", return_value=assessment["revision"]),
     ):
         summary = report.review_report(root, html_out)
-    assert summary["assembly_count"] == 1 and summary["visual_count"] == 1
+    assert summary["assembly_count"] == 1 and summary["visual_count"] == 0
+    assert "未登记" in summary["visual_warnings"][0]
     html_text = html_out.read_text(encoding="utf-8")
-    assert "data:image/png;base64," in html_text
+    assert "data:image/png;base64," not in html_text
     assert '"side": "B.Cu"' in html_text
     assert "[6.0, 8.0]" in html_text
-
-
-def test_architecture_guards_and_easyeda_crystal_layout(tmp_path: Path) -> None:
-    """验证分层架构无跨适配器反向依赖、CLI 分组面板及 EasyEDA 晶振过孔对称检查。
-
-    Args:
-        tmp_path: 临时专业版测试工程目录。
-    """
-    import ast
-
-    from fabloom.checks import check_layout
-
-    src_root = Path(__file__).resolve().parents[1] / "src/fabloom"
-    # 1. core.py 不得依赖 adapters，且非 KiCad 专用模块不得再反向依赖 adapters.kicad.author。
-    core_text = (src_root / "core.py").read_text(encoding="utf-8")
-    assert "adapters" not in core_text
-    easyeda_text = (src_root / "adapters/easyeda.py").read_text(encoding="utf-8")
-    assert ".kicad" not in easyeda_text
-    for py in src_root.glob("*.py"):
-        tree = ast.parse(py.read_text(encoding="utf-8"))
-        for node in ast.walk(tree):
-            if isinstance(node, ast.ImportFrom) and node.module and "kicad.author" in node.module:
-                assert py.name == "modules.py", f"{py.name} 不应直接依赖 adapters.kicad.author"
-
-    # 2. CLI 帮助按阶段分组显示，旧兼容命令 install-skills 隐藏但仍可调用。
-    runner = CliRunner()
-    help_out = runner.invoke(app, ["--help"])
-    assert help_out.exit_code == 0
-    for panel in ("工作区与客户端", "工程与原理图", "手册与选型", "PCB 与仿真", "制造与验收"):
-        assert panel in help_out.stdout
-    assert "install-skills" not in help_out.stdout
-
-    # 3. EasyEDA 工程的 check_layout 与 KiCad 对称检查晶振禁过孔。
-    root = tmp_path / "lceda-crystal"
-    project.initialize(root, "demo", eda="easyeda")
-    (root / "contracts/pinmap.json").write_text(
-        json.dumps(
-            {"pins": [{"pin": "Y1.1", "net": "XTAL", "voltage_v": 3.3, "role": "crystal_clock"}]}
-        ),
-        encoding="utf-8",
-    )
-    fake_design = {
-        "product": "demo",
-        "files": {"hardware/demo.enet": "abc"},
-        "schematic": {"components": {"Y1": {}}, "nets": {"XTAL": ["Y1.1"]}},
-        "board": {
-            "pads": {"Y1.1": "XTAL"},
-            "pad_centers_mm": {"Y1.1": [[1.0, 1.0]]},
-            "via_count": {"XTAL": 1},
-            "footprints": {},
-        },
-    }
-    with (
-        patch("fabloom.checks.inspect_design", return_value=fake_design),
-        patch("fabloom.checks.easyeda_report", return_value={"status": "pass"}),
-    ):
-        layout = check_layout(root)
-    assert layout["status"] == "fail"
-    assert layout["crystal"] == [{"net": "XTAL", "via_count": 1, "status": "fail"}]

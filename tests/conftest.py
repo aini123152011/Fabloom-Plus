@@ -218,3 +218,17 @@ def manual() -> bytes:
     output = BytesIO()
     pdf.write(output)
     return output.getvalue()
+
+
+@pytest.fixture
+def tiny_png() -> bytes:
+    """提供离线报告的测试图。
+
+    Returns:
+        单个白色像素的 PNG 文件内容。
+    """
+    return (
+        b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01"
+        b"\x08\x02\x00\x00\x00\x90wS\xde\x00\x00\x00\x0cIDATx\x9cc\xf8\xff\xff"
+        b"?\x00\x05\xfe\x02\xfeA\xe2\x1b\x8c\x00\x00\x00\x00IEND\xaeB`\x82"
+    )

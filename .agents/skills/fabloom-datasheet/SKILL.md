@@ -13,4 +13,4 @@ description: 在 Fabloom 工程中查找芯片原厂手册、检索 PDF 引脚�
 
 在产品 `contracts/constraints.json` 的 `documents` 登记位号、型号、来源、摘要、版本原文和版本页。在 `citations` 登记参数编号、位号、物理页、章节、适用工况、原文。经人工核验后填写 `reviewed`。引用失效时重新核对受影响的全部判据。
 
-交给 `fabloom-pinmux`、`fabloom-electrical` 和 `fabloom-emc` 使用同一组证据编号。执行 `fabloom constraints`，报告缺件、错版及需要实测的条件。
+把同一组证据编号交给 [电气和引脚核验](../fabloom-electrical/SKILL.md) 与 [PCB 回流和保护](../fabloom-pcb/references/emc.md)。执行 `fabloom constraints`，报告缺件、错版及需要实测的条件。

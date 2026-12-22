@@ -336,21 +336,35 @@ def edit(path, plan):
                 plan["reverse"],
                 trace.get("clearance_mm"),
             )
-    planes = {}
+    rectangle = ((0, 0), (width, 0), (width, height), (0, height))
+    planes = []
     if plan["inner_planes"]:
-        planes[pcb.In1_Cu], planes[pcb.In2_Cu] = plan["inner_planes"]
+        reference, supply = plan["inner_planes"]
+        planes.append((pcb.In1_Cu, reference, rectangle, 0))
+        planes.append((pcb.In2_Cu, supply, rectangle, 0))
+        # 附加分区优先填充，主电源区由 KiCad 按净距自动退让。
+        for name, points in plan.get("power_partitions", {}).items():
+            planes.append((pcb.In2_Cu, name, points, 1))
     if plan["plane"]:
-        planes[pcb.B_Cu] = plan["plane"]
-    for layer, name in planes.items():
+        planes.append((pcb.B_Cu, plan["plane"], rectangle, 0))
+    if plan.get("front_plane"):
+        planes.append((pcb.F_Cu, plan["front_plane"], rectangle, 0))
+    for layer, name, boundary, priority in planes:
         plane = pcb.ZONE(board)
         plane.SetNet(network(name))
         plane.SetLayer(layer)
+        plane.SetAssignedPriority(priority)
         plane.SetLocalClearance(250000)
         plane.SetMinThickness(250000)
-        plane.SetPadConnection(pcb.ZONE_CONNECTION_FULL)
+        if plan.get("thermal_relief") and layer in (pcb.F_Cu, pcb.B_Cu):
+            plane.SetPadConnection(pcb.ZONE_CONNECTION_THERMAL)
+            plane.SetThermalReliefGap(pcb.FromMM(0.25))
+            plane.SetThermalReliefSpokeWidth(pcb.FromMM(0.32))
+        else:
+            plane.SetPadConnection(pcb.ZONE_CONNECTION_FULL)
         shape = plane.Outline()
         shape.NewOutline()
-        for at in ((0, 0), (width, 0), (width, height), (0, height)):
+        for at in boundary:
             shape.Append(point(at))
         board.Add(plane)
     board.BuildConnectivity()
@@ -362,9 +376,12 @@ def edit(path, plan):
     loaded = pcb.LoadBoard(path)
     if loaded.GetCopperLayerCount() != board.GetCopperLayerCount():
         raise ValueError("保存后铜层数量发生变化。")
-    for layer, name in planes.items():
+    for layer, name, _, priority in planes:
         if not any(
-            z.GetLayer() == layer and z.GetNetname() == name and z.HasFilledPolysForLayer(layer)
+            z.GetLayer() == layer
+            and z.GetNetname() == name
+            and z.GetAssignedPriority() == priority
+            and z.HasFilledPolysForLayer(layer)
             for z in loaded.Zones()
         ):
             raise ValueError(f"保存后覆铜未生效 {name}。")

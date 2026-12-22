@@ -2,21 +2,19 @@
 
 import json
 import math
-import re
 import tempfile
 from collections import Counter
 from pathlib import Path
-from typing import Any
 from xml.etree import ElementTree as ET
 
-import resvg_py
 import sexpdata
 
-from ...core import closed_box, digest, segment_dividers
+from ...core import digest
+from ...models import BoardData, SchematicData
 from . import run
 
 
-def schematic_data(path: Path) -> dict:
+def schematic_data(path: Path) -> SchematicData:
     """启动 KiCad 重新加载图纸并导出实际连接。
 
     Args:
@@ -164,33 +162,35 @@ def pad_center(at: list, pad: list) -> list[float]:
     ]
 
 
-def mechanical_data(root: list) -> dict | None:
+def _mechanical_data(
+    root: list, footprints: list[list]
+) -> tuple[dict | None, tuple[float, float] | None]:
     """读取板框尺寸和圆形钻孔，按机械契约的左上角原点对齐。
 
     Args:
         root: 已解析的 KiCad 板文件根节点。
+        footprints: 板上全部封装，包含机械孔和封装内板框图元。
 
     Returns:
-        毫米制板宽、板高和候选孔位。缺少板框时返回空值，复杂轮廓交由人工复核。
+        毫米制板框、圆孔和左上角原点。缺少板框或轮廓复杂时原点为空。
     """
     edges = [
         item
         for item in root[1:]
         if isinstance(item, list) and item and fields(item, "layer") == ["Edge.Cuts"]
     ]
-    footprints = children(root, "footprint")
     if any(
         fields(item, "layer") == ["Edge.Cuts"]
         for fp in footprints
         for item in fp[2:]
         if isinstance(item, list) and item
     ):
-        return {"manual_review": "板框包含封装内图元，请在 KiCad 中复核外形和孔位。"}
+        return {"manual_review": "板框包含封装内图元，请在 KiCad 中复核外形和孔位。"}, None
     if not edges:
-        return None
+        return None, None
     bounds = rectangular_bounds(edges)
     if bounds is None:
-        return {"manual_review": "请复核板框闭合情况及非标准矩形的外形和孔位。"}
+        return {"manual_review": "请复核板框闭合情况及非标准矩形的外形和孔位。"}, None
     left, top, right, bottom = bounds
     holes = []
     for fp in footprints:
@@ -211,10 +211,10 @@ def mechanical_data(root: list) -> dict | None:
         "width_mm": round(right - left, 6),
         "height_mm": round(bottom - top, 6),
         "round_drills": holes,
-    }
+    }, (left, top)
 
 
-def _read_document(path: Path, kind: str) -> list:
+def read_document(path: Path, kind: str) -> list:
     """读取 KiCad 原生文档并核对根节点，拒绝空文件和截断的图纸。
 
     Args:
@@ -243,7 +243,7 @@ def _read_document(path: Path, kind: str) -> list:
     return root
 
 
-def board_data(path: Path, include_fills: bool = False) -> dict:
+def board_data(path: Path, include_fills: bool = False) -> BoardData:
     """解析 PCB 实际板框、钻孔、焊盘、封装姿态、走线与过孔。
 
     Args:
@@ -256,7 +256,7 @@ def board_data(path: Path, include_fills: bool = False) -> dict:
     Raises:
         ValueError: 文件结构异常、位号重复或同号焊盘分属多个网络。
     """
-    root = _read_document(path, "kicad_pcb")
+    root = read_document(path, "kicad_pcb")
     names = {n[1]: str(n[2]) for n in children(root, "net") if len(n) > 2}
 
     def net_name(item: list) -> str:
@@ -275,10 +275,12 @@ def board_data(path: Path, include_fills: bool = False) -> dict:
             return str(net[-1])
         return names.get(net[0], "")
 
-    pads: dict[str, str] = {}
+    pads: dict[str, str | None] = {}
     centers: dict[str, list[list[float]]] = {}
     parts: dict[str, dict] = {}
-    for fp in children(root, "footprint"):
+    footprints = children(root, "footprint")
+    mechanical, origin = _mechanical_data(root, footprints)
+    for fp in footprints:
         properties = {p[1]: p[2] for p in children(fp, "property")}
         ref = properties.get("Reference")
         if not ref or ref in parts:
@@ -289,6 +291,10 @@ def board_data(path: Path, include_fills: bool = False) -> dict:
             "at": fields(fp, "at"),
             "layer": fields(fp, "layer")[0],
         }
+        if origin is not None:
+            parts[ref]["board_mm"] = [
+                round(v - o, 6) for v, o in zip(parts[ref]["at"][:2], origin, strict=True)
+            ]
         for pad in children(fp, "pad"):
             if not pad[1]:
                 continue
@@ -301,40 +307,11 @@ def board_data(path: Path, include_fills: bool = False) -> dict:
                 centers.setdefault(key, []).append(pad_center(parts[ref]["at"], pad))
     vias = children(root, "via")
     tracks = children(root, "segment") + children(root, "arc")
-    mechanical = mechanical_data(root)
-    if mechanical and "width_mm" in mechanical:
-        # 只对前面已确认的矩形边界换算坐标，异形板交由机械复核。
-        edges = [
-            item
-            for item in root[1:]
-            if isinstance(item, list) and item and fields(item, "layer") == ["Edge.Cuts"]
-        ]
-        bounds = rectangular_bounds(edges)
-        if bounds:
-            for part in parts.values():
-                part["board_mm"] = [
-                    round(v - o, 6) for v, o in zip(part["at"][:2], bounds[:2], strict=True)
-                ]
     copper = [row[1] for row in fields(root, "layers") if str(row[1]).endswith(".Cu")]
-    return {
+    data: BoardData = {
         "sha256": digest(path),
         "copper_layers": copper,
-        **(
-            {
-                "filled_copper": [
-                    {
-                        "net": net_name(zone),
-                        "layer": (fields(fill, "layer") or fields(zone, "layer") or [None])[0],
-                        "points": [point[1:] for point in children(points, "xy")],
-                    }
-                    for zone in children(root, "zone")
-                    for fill in children(zone, "filled_polygon")
-                    for points in children(fill, "pts")
-                ]
-            }
-            if include_fills
-            else {}
-        ),
+        "capabilities": {"tracks_mm": True, "filled_copper": True},
         "mechanical": mechanical,
         "footprints": parts,
         "pads": pads,
@@ -365,6 +342,18 @@ def board_data(path: Path, include_fills: bool = False) -> dict:
             for z in children(root, "zone")
         ],
     }
+    if include_fills:
+        data["filled_copper"] = [
+            {
+                "net": net_name(zone),
+                "layer": (fields(fill, "layer") or fields(zone, "layer") or [None])[0],
+                "points": [point[1:] for point in children(points, "xy")],
+            }
+            for zone in children(root, "zone")
+            for fill in children(zone, "filled_polygon")
+            for points in children(fill, "pts")
+        ]
+    return data
 
 
 def native_check(path: Path) -> dict:
@@ -410,332 +399,3 @@ def native_check(path: Path) -> dict:
         "issues": issues,
         "status": "fail" if failed else "pass",
     }
-
-
-def render(path: Path, folder: Path, side: str, region: list[float] | None = None) -> list[str]:
-    """用 KiCad 输出矢量图并按实际图幅渲染 PNG。
-
-    Args:
-        path: 原生图纸或板文件。
-        folder: 本次导图的独立输出目录。
-        side: schematic 表示原理图，front 或 back 表示板面。
-        region: 可选的图幅左上角相对坐标、宽度和高度，单位为毫米。
-
-    Returns:
-        按页排序的 PNG 路径，完整 SVG 保存在同目录。
-
-    Raises:
-        ValueError: 图面未知、裁剪越界、图幅异常或导出失败。
-    """
-    folder.mkdir(parents=True, exist_ok=False)
-    if side == "schematic":
-        run("sch", "export", "svg", "-o", folder, path)
-    elif side in ("front", "back", "inner1", "inner2"):
-        prefix = "F" if side == "front" else "B"
-        layers = f"{prefix}.Cu,{prefix}.SilkS,Edge.Cuts"
-        if side.startswith("inner"):
-            inner = f"In{side[-1]}.Cu"
-            if inner not in board_data(path)["copper_layers"]:
-                raise ValueError(f"当前板缺少内层 {inner}。")
-            layers = f"{inner},Edge.Cuts"
-        mirror = ["--mirror"] if side == "back" else []
-        run(
-            "pcb",
-            "export",
-            "svg",
-            "--mode-single",
-            "--page-size-mode",
-            "2",
-            "--exclude-drawing-sheet",
-            "--layers",
-            layers,
-            *mirror,
-            "-o",
-            folder / f"{side}.svg",
-            path,
-        )
-    else:
-        raise ValueError("图面应为 schematic、front、inner1、inner2 或 back。")
-    outputs: list[str] = []
-    for svg in sorted(folder.glob("*.svg")):
-        root = ET.parse(svg).getroot()
-        x, y, w, h = map(float, root.attrib["viewBox"].split())
-        if region is not None:
-            if len(region) != 4 or not all(map(math.isfinite, region)):
-                raise ValueError("裁剪范围需要四个有限数值。")
-            left, top, width, height = region
-            if (
-                min(left, top) < 0
-                or min(width, height) <= 0
-                or left + width > w
-                or top + height > h
-            ):
-                raise ValueError(f"裁剪范围超出图幅 {w} × {h} mm。")
-            root.set("viewBox", f"{x + left} {y + top} {width} {height}")
-            root.set("width", f"{width}mm")
-            root.set("height", f"{height}mm")
-            w, h = width, height
-        if min(w, h) <= 0:
-            raise ValueError("原生 SVG 图幅无效。")
-        png = svg.with_suffix(".png")
-        # KiCad 使用毫米作为尺寸单位，必须给出非零 DPI 才能得到像素尺寸。
-        png.write_bytes(
-            resvg_py.svg_to_bytes(
-                svg_string=ET.tostring(root, encoding="unicode"),
-                width=max(1, round(2100 * min(1, w / h))),
-                background="white",
-                dpi=96,
-            )
-        )
-        outputs.append(str(png))
-    if not outputs:
-        raise ValueError("KiCad 没有生成 SVG 图纸。")
-    return outputs
-
-
-def _stroke_style(node: list) -> str:
-    """把 KiCad 图形线型归类为虚线或实线。
-
-    Args:
-        node: 包含 stroke 子节点的图形表达式。
-
-    Returns:
-        dashed 表示虚线或点划线，solid 表示实线或默认线型。
-    """
-    strokes = children(node, "stroke")
-    raw = (
-        str(fields(strokes[0], "type")[0]).lower() if strokes and fields(strokes[0], "type") else ""
-    )
-    return "dashed" if any(token in raw for token in ("dash", "dot")) else "solid"
-
-
-def _parse_kicad_sheet(
-    path: Path, root_dir: Path, visited: set[Path], pages: list[dict[str, Any]], missing: list[str]
-) -> None:
-    """递归解析 KiCad 顶层与层次子页中的符号、分区框、分隔线与文本。
-
-    Args:
-        path: 当前原理图文件路径。
-        root_dir: 工程硬件根目录，用于限制子页不越界。
-        visited: 已访问的规范路径集合，防止循环引用。
-        pages: 按层次遍历顺序追加的页面几何摘要列表。
-        missing: 无法纳入当前工程复核的子页及原因。
-    """
-    resolved = path.resolve()
-    if resolved in visited:
-        return
-    visited.add(resolved)
-    if not resolved.is_relative_to(root_dir):
-        missing.append(f"原理图子页 {path.name} 位于硬件目录之外，无法核对版本。")
-        return
-    rel_name = resolved.relative_to(root_dir).as_posix()
-    if not resolved.is_file():
-        missing.append(f"缺少原理图文件 {rel_name}。")
-        return
-    root = _read_document(resolved, "kicad_sch")
-    paper_fields = fields(root, "paper")
-    paper = str(paper_fields[0]) if paper_fields else None
-    tb_nodes = children(root, "title_block")
-    title_block: dict[str, Any] | None = None
-    if tb_nodes:
-        tb = tb_nodes[0]
-        comments = {
-            str(item[1]): str(item[2]).strip() for item in children(tb, "comment") if len(item) >= 3
-        }
-        title_block = {
-            "visible": True,
-            "title": str(fields(tb, "title")[0]).strip() if fields(tb, "title") else "",
-            "rev": str(fields(tb, "rev")[0]).strip() if fields(tb, "rev") else "",
-            "date": str(fields(tb, "date")[0]).strip() if fields(tb, "date") else "",
-            "company": str(fields(tb, "company")[0]).strip() if fields(tb, "company") else "",
-            "author": comments.get("1", ""),
-            "reviewer": comments.get("2", ""),
-        }
-    symbols: list[dict[str, Any]] = []
-    for sym in children(root, "symbol"):
-        lib_fields = fields(sym, "lib_id")
-        at = fields(sym, "at")
-        if not lib_fields or len(at) < 2:
-            continue
-        lib_id = str(lib_fields[0])
-        props = {str(prop[1]): str(prop[2]) for prop in children(sym, "property") if len(prop) >= 3}
-        ref = props.get("Reference", "")
-        value = props.get("Value", "")
-        is_power = ref.startswith("#") or lib_id.lower().startswith("power:")
-        upper = f"{lib_id} {value}".upper()
-        is_ground = is_power and any(
-            token in upper for token in ("GND", "VSS", "EARTH", "DGND", "AGND", "PGND")
-        )
-        symbols.append(
-            {
-                "ref": ref,
-                "lib_id": lib_id,
-                "at": [round(float(at[0]), 3), round(float(at[1]), 3)],
-                "angle": float(at[2]) if len(at) > 2 else 0.0,
-                "is_power": is_power,
-                "is_ground": is_ground,
-                "power_role": "ground" if is_ground else ("supply" if is_power else None),
-            }
-        )
-    texts: list[dict[str, Any]] = []
-    for kind in ("text", "label", "global_label", "hierarchical_label"):
-        for node in children(root, kind):
-            at = fields(node, "at")
-            if len(node) >= 2 and len(at) >= 2:
-                texts.append(
-                    {
-                        "kind": kind,
-                        "text": str(node[1]),
-                        "at": [round(float(at[0]), 3), round(float(at[1]), 3)],
-                    }
-                )
-    boxes: list[dict[str, Any]] = []
-    for rect in children(root, "rectangle"):
-        start = fields(rect, "start")
-        end = fields(rect, "end")
-        if len(start) >= 2 and len(end) >= 2:
-            x1, x2 = sorted((float(start[0]), float(end[0])))
-            y1, y2 = sorted((float(start[1]), float(end[1])))
-            if x2 - x1 >= 25.0 and y2 - y1 >= 18.0:
-                boxes.append(
-                    {
-                        "bounds": [round(x1, 3), round(y1, 3), round(x2, 3), round(y2, 3)],
-                        "style": _stroke_style(rect),
-                        "title": None,
-                    }
-                )
-    dividers: list[dict[str, Any]] = []
-    for poly in children(root, "polyline"):
-        points = [
-            (float(xy[1]), float(xy[2]))
-            for pts in children(poly, "pts")
-            for xy in children(pts, "xy")
-            if len(xy) >= 3
-        ]
-        if len(points) < 2:
-            continue
-        style = _stroke_style(poly)
-        if len(points) >= 4 and math.dist(points[0], points[-1]) <= 1e-3:
-            bounds = closed_box(points)
-            if bounds:
-                boxes.append({"bounds": bounds, "style": style, "title": None})
-            continue
-        dividers.extend(segment_dividers(points, style))
-    # 匹配每个分区框顶部或左上角的说明文本作为分区标题。
-    for box in boxes:
-        x1, y1, x2, y2 = box["bounds"]
-        candidates = [
-            item
-            for item in texts
-            if item["kind"] == "text"
-            and item["text"].strip()
-            and x1 - 5.0 <= item["at"][0] <= x2
-            and y1 - 8.0 <= item["at"][1] <= min(y2, y1 + 22.0)
-        ]
-        if candidates:
-            candidates.sort(key=lambda item: (item["at"][1], item["at"][0]))
-            box["title"] = candidates[0]["text"].splitlines()[0].strip()
-    pages.append(
-        {
-            "name": rel_name,
-            "paper": paper,
-            "title_block": title_block,
-            "symbols": symbols,
-            "boxes": boxes,
-            "dividers": dividers,
-            "texts": texts,
-        }
-    )
-    for sheet in children(root, "sheet"):
-        props = {
-            str(prop[1]): str(prop[2]) for prop in children(sheet, "property") if len(prop) >= 3
-        }
-        filename = props.get("Sheetfile") or props.get("Sheet file")
-        if not filename:
-            missing.append(f"原理图 {rel_name} 的层次子页缺少文件名。")
-            continue
-        _parse_kicad_sheet(resolved.parent / filename, root_dir, visited, pages, missing)
-
-
-def schematic_layout(path: Path) -> dict[str, Any]:
-    """解析 KiCad 原生原理图及其子页的符号、分区框、分隔线与文本坐标。
-
-    Args:
-        path: 顶层 `.kicad_sch` 路径。
-
-    Returns:
-        逐页符号、分区框、分隔线与文本几何信息（毫米）及缺失的层次子页。
-
-    Raises:
-        ValueError: 原理图语法或根节点类型错误。
-    """
-    pages: list[dict[str, Any]] = []
-    missing: list[str] = []
-    _parse_kicad_sheet(path, path.resolve().parent, set(), pages, missing)
-    return {"eda": "kicad", "sheets": pages, "missing": missing}
-
-
-def render_zones(
-    path: Path, folder: Path, zones: list[dict[str, Any]], margin_mm: float = 4.0
-) -> list[dict[str, Any]]:
-    """导出原理图 SVG 后按给定分区边界自动裁剪局部高清 PNG。
-
-    Args:
-        path: KiCad 顶层原理图路径。
-        folder: 本次导图的独立输出目录。
-        zones: 分区列表，每项至少包含 bounds ([x1, y1, x2, y2])，可选 title、name、sheet。
-        margin_mm: 分区框外扩的裁剪边距，单位为毫米。
-
-    Returns:
-        包含分区标识、边界和对应 PNG 文件路径的列表。
-
-    Raises:
-        ValueError: KiCad 导出 SVG 失败或图幅无效。
-    """
-    folder.mkdir(parents=True, exist_ok=False)
-    run("sch", "export", "svg", "-o", folder, path)
-    svgs = sorted(folder.glob("*.svg"))
-    if not svgs:
-        raise ValueError("KiCad 没有生成 SVG 图纸。")
-    svg_by_stem = {svg.stem: svg for svg in svgs}
-    outputs: list[dict[str, Any]] = []
-    for index, zone in enumerate(zones, 1):
-        sheet_name = str(zone.get("sheet") or "")
-        stem = Path(sheet_name).stem if sheet_name else ""
-        source_svg = svg_by_stem.get(stem, svgs[0])
-        root = ET.parse(source_svg).getroot()
-        vx, vy, vw, vh = map(float, root.attrib["viewBox"].split())
-        if min(vw, vh) <= 0:
-            raise ValueError("原生 SVG 图幅无效。")
-        x1, y1, x2, y2 = (float(value) for value in zone["bounds"])
-        left = max(0.0, x1 - margin_mm - vx)
-        top = max(0.0, y1 - margin_mm - vy)
-        right = min(vw, x2 + margin_mm - vx)
-        bottom = min(vh, y2 + margin_mm - vy)
-        width, height = right - left, bottom - top
-        if min(width, height) <= 0:
-            continue
-        root.set("viewBox", f"{vx + left} {vy + top} {width} {height}")
-        root.set("width", f"{width}mm")
-        root.set("height", f"{height}mm")
-        raw_label = str(zone.get("name") or zone.get("title") or f"zone-{index}")
-        safe = re.sub(r"[^A-Za-z0-9_-]+", "_", raw_label).strip("_") or f"zone_{index}"
-        png = folder / f"zone-{index:02d}-{safe[:24]}.png"
-        png.write_bytes(
-            resvg_py.svg_to_bytes(
-                svg_string=ET.tostring(root, encoding="unicode"),
-                width=max(1, round(2100 * min(1, width / height))),
-                background="white",
-                dpi=96,
-            )
-        )
-        outputs.append(
-            {
-                "name": zone.get("name") or f"zone-{index}",
-                "title": zone.get("title"),
-                "sheet": sheet_name or source_svg.stem,
-                "bounds": [round(x1, 3), round(y1, 3), round(x2, 3), round(y2, 3)],
-                "image": str(png),
-            }
-        )
-    return outputs

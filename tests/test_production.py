@@ -10,16 +10,41 @@ from zipfile import ZipFile
 
 import pytest
 
-from fabloom.acceptance import design_revision, prepare_trial, record_trial
-from fabloom.adapters.kicad.read import digest
-from fabloom.easyeda_revision import Revision, verify_via
-from fabloom.production import check_layers, fabrication_layers, manufacture, verify_release
+from fabloom.acceptance import prepare_trial, record_trial
+from fabloom.core import digest
+from fabloom.design.easyeda_revision import Revision, verify_via
+from fabloom.manufacturing import check_layers, fabrication_layers, manufacture, verify_release
+from fabloom.manufacturing.stencil import check_stencil
+from fabloom.models import Mechanical
+from fabloom.project.revision import design_revision
+from fabloom.rules.mechanical import plane_issues
 from fabloom.sourcing import compare_parts
-from fabloom.stencil import check_stencil
 
 KICAD = pytest.mark.skipif(
     not shutil.which(os.getenv("KICAD_CLI", "kicad-cli")), reason="需要 KiCad 原生网表导出"
 )
+
+
+def test_split_supply_requires_declared_filled_zones() -> None:
+    """接受显式声明的分区，同时阻止漏铺、错层和参考地切割。"""
+    planes = ("GND", "+3V3")
+    copper = [
+        {"layers": ["In1.Cu"], "net": "GND", "filled": True},
+        {"layers": ["In2.Cu"], "net": "+3V3", "filled": True},
+        {"layers": ["In2.Cu"], "net": "+5V", "filled": True},
+    ]
+    board = {
+        "copper_layers": ["F.Cu", "In1.Cu", "In2.Cu", "B.Cu"],
+        "zones": copper,
+        "tracks": [],
+    }
+    assert plane_issues(board, planes)
+    assert not plane_issues(board, planes, ("+5V",))
+    for change in ({"filled": False}, {"layers": ["In1.Cu"]}, {"net": "+3V3"}):
+        altered = [*copper[:2], {**copper[2], **change}]
+        assert plane_issues({**board, "zones": altered}, planes, ("+5V",))
+    with pytest.raises(ValueError, match="不同的网络"):
+        Mechanical(width_mm=55, height_mm=55, inner_planes=planes, power_partitions=["GND"])
 
 
 def test_inner_layer_loss(tmp_path: Path) -> None:
@@ -185,5 +210,20 @@ M02*"""
         report = check_stencil(tmp_path, archive)
         assert report["status"] == expected, report
         assert report["counts"] == {"P1": flashes.count(first), "P2": flashes.count(second)}
+    # 模拟同一包围盒内被填成矩形的异形窗，声孔一侧会因此进锡。
+    window["outline_mm"] = [[-0.5, -0.25], [0.5, -0.25], [-0.5, 0.25]]
+    (folder / "mechanical.json").write_text(json.dumps(contract), encoding="utf8")
+    triangle = """G36*
+X13500000Y15250000D02*
+X14500000Y15250000D01*
+X13500000Y14750000D01*
+X13500000Y15250000D01*
+G37*
+"""
+    for shape, expected in [(triangle, "pass"), (first, "fail")]:
+        with ZipFile(archive, "w") as bundle:
+            bundle.writestr(outline, edges)
+            bundle.writestr(paste, header + "%ADD10R,1X0.5*%\nD10*\n" + shape + "M02*")
+        assert check_stencil(tmp_path, archive)["status"] == expected
     archive.write_bytes(b"invalid")
     assert check_stencil(tmp_path, archive)["status"] == "fail"

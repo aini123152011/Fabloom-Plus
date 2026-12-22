@@ -7,10 +7,10 @@ from zipfile import ZipFile
 
 import pytest
 
-from fabloom import integration
 from fabloom.adapters import easyeda
-from fabloom.easyeda_revision import revise_easyeda
-from fabloom.production import check_easyeda_files
+from fabloom.design.easyeda_revision import revise_easyeda
+from fabloom.manufacturing import check_easyeda_files
+from fabloom.workspace import integration
 
 
 def test_duplicate_pads() -> None:
@@ -48,6 +48,28 @@ def test_duplicate_pads() -> None:
     board["components"][0]["uniqueId"] = "other"
     assert easyeda.compare_board(page, sheet, board)["status"] == "fail"
     assert easyeda.compare_board(page, sheet, {**board, "partial": True})["status"] == "missing"
+
+
+def test_testpoint_without_order_code() -> None:
+    """测试焊盘允许空料号，但仍须在原理图和 PCB 中逐一匹配。"""
+    page = easyeda.Page(
+        project="demo",
+        document="sheet",
+        board="board",
+        components={"TP1": None},
+        pins={"TP1.1": "TX"},
+    )
+    identity = {"designator": "TP1", "supplierId": "", "uniqueId": "probe"}
+    part = {**identity, "componentType": "part", "pins": [{"number": "1", "net": "TX"}]}
+    sheet = {"components": [part], "netlistAvailable": True}
+    footprint = {**identity, "pads": [{"padNumber": "1", "net": "TX"}]}
+    board = {"components": [footprint]}
+    assert easyeda.compare_page(page, sheet)["status"] == "pass"
+    assert easyeda.compare_board(page, sheet, board)["status"] == "pass"
+    assert easyeda.compare_board(page, sheet, {"components": []})["status"] == "fail"
+    assert easyeda.compare_page(page, {**sheet, "components": []})["status"] == "fail"
+    footprint["supplierId"] = "C1"
+    assert easyeda.compare_board(page, sheet, board)["status"] == "fail"
 
 
 def test_profiles(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -181,6 +203,17 @@ def test_saved_archive(tmp_path: Path) -> None:
     observed = json.loads((output / "candidate-checks.json").read_bytes())
     assert observed["board"]["pads"] == 2 and observed["board"]["pins"] == 1
     assert observed["drc"]["status"] == "missing"
+    extra = tmp_path / "unplanned.epro2"
+    with ZipFile(candidate) as source, ZipFile(extra, "x") as altered:
+        altered.writestr("project2.json", source.read("project2.json"))
+        altered.writestr(
+            "data.epru",
+            source.read("data.epru")
+            + b'\n{"type":"ATTR","id":"new"}||{"parentId":"part","key":"Footprint","value":"other"}|',
+        )
+    with pytest.raises(ValueError, match="PCB.ATTR"):
+        revise_easyeda(page, baseline, plan, tmp_path / "unused", extra)
+    assert not (tmp_path / "unused").exists()
 
 
 def test_native_project_and_evidence(tmp_path: Path) -> None:
@@ -189,8 +222,8 @@ def test_native_project_and_evidence(tmp_path: Path) -> None:
     Args:
         tmp_path: 临时产品目录。
     """
-    from fabloom.checks import easyeda_report
     from fabloom.project import fingerprints
+    from fabloom.verification import easyeda_report
 
     hardware = tmp_path / "hardware"
     hardware.mkdir()
@@ -278,6 +311,15 @@ def test_easyeda_manufacturing_export(tmp_path: Path) -> None:
             archive.writestr(f"layer.{ext}", "%FSLAX45Y45*%\nM02*")
         archive.writestr("drill.DRL", ";TYPE=PLATED\nM48\nM30")
     assert check_easyeda_files(tmp_path, design) == (1, [])
+    # 官方坐标表可能包含测试点，只有原生网表和采购表均排除时才免装。
+    design["board"]["footprints"]["TP1"] = {"origin_mm": [6, 8], "layer": 1, "angle": 0}
+    design["schematic"]["components"]["TP1"] = {"exclude_from_bom": True, "footprint_name": "TP"}
+    points = cpl + "TP1\t6mm\t8mm\tT\t0\tTP\n"
+    (tmp_path / "cpl.csv").write_text(points, encoding="utf-16")
+    assert check_easyeda_files(tmp_path, design, {"TP1"}) == (1, [])
+    assert check_easyeda_files(tmp_path, design)[1]
+    (tmp_path / "cpl.csv").write_text(points.replace("6mm", "7mm"), encoding="utf-16")
+    assert any("位置" in msg for msg in check_easyeda_files(tmp_path, design, {"TP1"})[1])
     (tmp_path / "cpl.csv").write_text(cpl.replace("8mm", "9mm"), encoding="utf-16")
     (tmp_path / "bom.csv").write_text(bom.replace("C1", "C2"), encoding="utf-8-sig")
     design["board"]["copper_layers"] = [1, 2]

@@ -1,20 +1,24 @@
 ---
 name: fabloom-design
-description: 在 Fabloom-Plus 中从产品需求启动硬件工程，或接手已有的 product.json 工程，梳理设计范围、约束、原生文件与跨端影响。
+description: 在 Fabloom-Plus 中从自然语言需求创建硬件产品、调整交付范围、确定工程契约，或协调原理图和 PCB 等跨阶段变更。
 ---
 
 # 产品设计入口
 
-设计前用 `fabloom-datasheet` 固定原厂参数和版本。通过 `fabloom-pinmux` 分配角色和启动状态，用 `fabloom-electrical` 核算最坏工况。布线后用 `fabloom-emc` 核对参考平面、保护、敏感区及 SI/PI 预算。用 `fabloom constraints` 追溯原文和实际余量。按目标产品的原生文件和原厂手册补齐工程契约。
+源码目录用 `uv run fabloom`，全局安装用 `fabloom`，临时运行用 `npx @zzqbiv05cx/fabloom@latest`。按需检查[官方工具与验证范围](references/integrations.md)。
 
-优先执行 CLI。在源码根目录使用 `uv run fabloom`，全局安装后使用 `fabloom`，仅用 npx 时使用 `npx @zzqbiv05cx/fabloom@latest`。用子命令的 `--help` 核对参数。
+- 产品目标或技术路线待定时进入[需求探索](../fabloom-brainstorm/SKILL.md)。从上次工作恢复、交接或核对手工改动时进入[接续工程](../fabloom-continue/SKILL.md)。
+- 新工程用 `fabloom init <目录>`，默认只交付硬件。嘉立创专业版加 `--eda easyeda`。将供电、负载、信号电平、机械边界、批量、预算和验收条件写进 `spec.md`，在 `decisions.md` 记录取舍和待核项。
+- 已有工程先用 `fabloom modules list <工程>` 核对长期范围。用户明确增加或取消交付时用 `modules enable` 或 `modules disable`，可选 `simulation`、`firmware`、`enclosure`、`software`（别名 `companion`）。新建时可重复指定 `--module`。
+- 用户说“这次只做硬件”时，给本轮 `continue`、`context`、`impact` 和 `stage-check` 逐次加 `--only hardware`。USB-C 开孔、天线净空、下载口和串口电平归入板级约束。只在要求交付相应成果时进入可选阶段。
+- 用 `fabloom context <工程> --stage <阶段>` 读规格、决策、契约和本轮 `active_modules`，按 `skills` 加载专业资料。用 `fabloom inspect <工程>` 核对原生设计。改版前核对手工变动，保存原生快照。可用 `draft-contracts` 起草跨端契约。
 
-先确认工程目录。已有工程用 `fabloom context` 读规格、决策、契约与待办，KiCad 工程用 `fabloom inspect`，嘉立创工程用 `fabloom easyeda-check` 核对导出文件。遇到冲突，先定位用户的手工修改和受影响的接口，再确定本次变更范围。需要编辑或原生检查时，提示用户按工程类型安装官方工具，查阅[官方工具与验证范围](references/integrations.md)。
+跨阶段工作用 `fabloom task create <工程> <编号> <目标> --stage <阶段> --scope <位号或接口>` 登记，下游用 `--depends-on <编号>` 关联。用 `context <工程> --task <编号>` 查看规则和依赖。根据 `lesson_refs` 核实经验的来源和工况，逐项复核 `LESSON_` 建议。
 
-新工程用 `fabloom init <目录>`（嘉立创专业版加 `--eda easyeda`），把供电范围、负载、信号电平、机械边界和验收条件写入 `spec.md`，只追问会影响设计选择的参数。记录选择依据、器件来源和待核实事项。涉及固件或外壳时更新对应契约，可先用 `fabloom draft-contracts <目录>` 从已保存原生工程生成契约与原理图分区草案，再用 `fabloom validate` 检查。
+按任务加载专业资料。
 
-原理图设计（KiCad 10 或嘉立创专业版）加载相邻的 `../fabloom-schematic/SKILL.md`，坚持先划定虚线分区框再布图，并用 `fabloom schematic-layout` 核验分区可读性；检查和改版加载 `../fabloom-review/SKILL.md`。交付时列出实际生成的文件、原生回读与尚待核对的事项。
+- [手册](../fabloom-datasheet/SKILL.md)固定型号与引文，[电气](../fabloom-electrical/SKILL.md)核对引脚、启动状态和最坏工况。[采购](../fabloom-sourcing/SKILL.md)按样板和量产数量核算成本，已确认目标写进 `contracts/cost.json`，按模块填写 `refs` 和 `share_percent`。
+- [原理图](../fabloom-schematic/SKILL.md)先划区再布图，跨工程复用时读[模块发布与组合](../fabloom-schematic/references/modules.md)。[PCB](../fabloom-pcb/SKILL.md)处理布局、布线和 EMC。
+- [仿真](../fabloom-simulation/SKILL.md)、[固件](../fabloom-firmware/SKILL.md)、[外壳](../fabloom-enclosure/SKILL.md)和[采集软件](../fabloom-companion/SKILL.md)按本轮任务调用。在 `qualification.json` 登记电路、交付文件、实测工况、单位和边界，专属判据填写 `module`。
 
-选型加载 `fabloom-sourcing`，要求给出样板和量产两种以上批量的已知采购小计、缺价、短缺及工艺差异。布局时加载 `fabloom-pcb`，验证电源和接口时加载 `fabloom-simulation`。固件、结构和数据采集分别使用 `fabloom-firmware`、`fabloom-enclosure` 和 `fabloom-companion`，在生成前用 `validate` 比对真实原生设计。
-
-为启用的模块填写 `qualification.json`，列出仿真电路、交付文件、实测工况、单位和边界。用 `fabloom assess` 获取当前版本和缺失证据。固件、外壳、上位机或制造资料变化后重新验收。样板问题交给 `fabloom-review` 记录实测和复测。
+修改与交付按[工程复核](../fabloom-review/SKILL.md)核对影响、证据和人工判据。交接前运行 `impact` 和 `stage-check`，用 `task update` 记录结论、证据和下一步。

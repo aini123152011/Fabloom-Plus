@@ -9,13 +9,19 @@ from unittest.mock import patch
 import pytest
 from typer.testing import CliRunner
 
-from fabloom import checks, sourcing
-from fabloom.acceptance import design_revision
+from fabloom import sourcing
+from fabloom import verification as checks
 from fabloom.cli import app
-from fabloom.datasheets import Citation, parameter_row, verify_document
-from fabloom.electrical import Report, assignment_issues
-from fabloom.extraction import extract_datasheet
-from fabloom.production import release_inputs
+from fabloom.engineering.electrical import assignment_issues
+from fabloom.manufacturing import release_inputs
+from fabloom.models import Constraints
+from fabloom.models.documents import Citation, parameter_row
+from fabloom.models.evidence import Report
+from fabloom.project.revision import design_revision
+from fabloom.sourcing import evidence, selection
+from fabloom.sourcing.datasheets import verify_document
+from fabloom.sourcing.extraction import extract_datasheet
+from fabloom.verification import check_constraints, inputs
 
 KICAD = pytest.mark.skipif(
     not shutil.which(os.getenv("KICAD_CLI", "kicad-cli")), reason="需要 KiCad"
@@ -89,7 +95,7 @@ def test_tables(documented: Path) -> None:
     assert result.exit_code == 0, result.output
     data = json.loads(result.stdout)
     assert data["parameters"]["P1_p1_row1"]["values"] == {"min": 2.5, "typ": 3.3, "max": 3.6}
-    spec = checks.Constraints.model_validate(data["draft"])
+    spec = Constraints.model_validate(data["draft"])
     assert spec.electrical.pinmux["P1.1"].functions == {"io": "io"}
     assert not any(item.reviewed for item in spec.citations.values())
     doc = spec.documents["P1"]
@@ -109,20 +115,40 @@ def test_shared_review(documented: Path) -> None:
         documented: 含单页参数表的临时工程。
     """
     with (
-        patch.object(checks, "inspect_design", wraps=checks.inspect_design) as reads,
-        patch.object(checks, "verify_document", wraps=checks.verify_document) as verified,
+        patch.object(inputs, "read_design", wraps=inputs.read_design) as reads,
+        patch.object(evidence, "verify_document", wraps=evidence.verify_document) as verified,
     ):
         _, result = checks.review_design(documented)
         assert result["contracts"]["status"] == "pass", result
         assert reads.call_count == verified.call_count == 1
     before = design_revision(documented), release_inputs(documented)
     manual = documented / "datasheets/test.pdf"
-    manual.write_bytes(manual.read_bytes() + b"\n")
+    original_verify = evidence.verify_document
+
+    def replace_manual(*args, **kwargs) -> dict:
+        """在引文核对结束后模拟外部编辑器替换手册。
+
+        Args:
+            *args: 原始引文核验参数。
+            **kwargs: 原始核验选项。
+
+        Returns:
+            变更前的核验结果。
+        """
+        report = original_verify(*args, **kwargs)
+        manual.write_bytes(manual.read_bytes() + b"\n")
+        return report
+
+    with (
+        patch.object(evidence, "verify_document", side_effect=replace_manual),
+        pytest.raises(ValueError, match="复核期间"),
+    ):
+        check_constraints(documented)
     assert design_revision(documented) != before[0] and release_inputs(documented) != before[1]
     changed = checks.validate_contracts(documented)
     assert changed["status"] == "fail" and "摘要" in str(changed["issues"])
     manual.unlink()
-    assert checks.check_constraints(documented)["status"] == "missing"
+    assert check_constraints(documented)["status"] == "missing"
 
 
 @KICAD
@@ -148,6 +174,9 @@ def test_candidate_limits(documented: Path, options: dict) -> None:
     path.write_text(json.dumps(options), encoding="utf8")
     result = sourcing.compare_parts(documented, path, 100, "3")
     assert result["recommendation"] == "C10" and result["scores"]["C10"] == "100.00"
+    performance = sourcing.compare_parts(documented, path, 100, "3", mode=sourcing.Mode.PERFORMANCE)
+    assert performance["recommendation"] == "C10"
+    assert performance["metrics"]["C10"]["supply_margin_v"] == pytest.approx(0.2)
     assert result["alternatives"]["C10"]["technical"]["results"][0]["margin_v"] == pytest.approx(
         0.2
     )
@@ -159,7 +188,7 @@ def test_candidate_limits(documented: Path, options: dict) -> None:
     path.write_text(json.dumps(options), encoding="utf8")
     assert sourcing.compare_parts(documented, path, 100, "3")["ranking"] == ["baseline"]
     # 模拟已通过文档核验的低上限候选，单独验证求解器能够淘汰技术越界的低价方案。
-    with patch.object(sourcing, "verify_document", return_value={}):
+    with patch.object(selection, "verify_document", return_value={}):
         result = sourcing.compare_parts(documented, path, 100, "3")
         assert result["ranking"] == ["baseline"]
         assert "供电范围越界" in str(result["alternatives"]["C10"]["technical"]["issues"])

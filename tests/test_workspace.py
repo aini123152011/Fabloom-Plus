@@ -10,9 +10,11 @@ from prompt_toolkit.input import create_pipe_input
 from prompt_toolkit.output import DummyOutput
 from typer.testing import CliRunner
 
-from fabloom import agent_menu, agents, cli, workspace
-from fabloom.agents import AGENTS
+from fabloom import cli
 from fabloom.cli import app
+from fabloom.workspace import agent_menu, agents, files
+from fabloom.workspace import manager as workspace
+from fabloom.workspace.agents import AGENTS
 
 
 @pytest.fixture
@@ -38,8 +40,10 @@ def test_all_agents(tmp_path: Path) -> None:
     assert installed.exit_code == 0, installed.output
     report = json.loads(installed.stdout)
     assert report["agents"] == {key: client.skills for key, client in AGENTS.items()}
+    expected = set(workspace.skill_names())
     for client in AGENTS.values():
-        assert len(list((tmp_path / client.skills).glob("fabloom-*/SKILL.md"))) == 13
+        entries = (tmp_path / client.skills).glob("fabloom-*/SKILL.md")
+        assert {entry.parent.name for entry in entries} == expected
         assert (tmp_path / client.skills / "fabloom-pcb/references/power.md").is_file()
     allowed = {tmp_path / client.skills for client in AGENTS.values()}
     allowed.add(tmp_path / ".fabloom/knowledge/lessons")
@@ -157,7 +161,8 @@ def test_zcode_workspace(root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     config.parent.mkdir(parents=True)
     config.write_bytes(b"broken")
     assert workspace.setup(root, ["zcode"])["agents"] == {"zcode": ".zcode/skills"}
-    assert len(list((root / ".zcode/skills").glob("fabloom-*/SKILL.md"))) == 13
+    entries = (root / ".zcode/skills").glob("fabloom-*/SKILL.md")
+    assert sorted(entry.parent.name for entry in entries) == workspace.skill_names()
     assert not workspace.repair(root)["changes"]
     assert workspace.uninstall(root, ["zcode"])["status"] == "pass"
     assert config.read_bytes() == b"broken" and desktop.read_bytes() == b"{}"
@@ -246,6 +251,43 @@ def test_ownership_and_backup(root: Path, monkeypatch: pytest.MonkeyPatch) -> No
     assert user_file.is_file()
 
 
+def test_retired_skills(root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """旧工作区升级只迁移未被改写的受管入口，保留自建文件和可恢复备份。
+
+    Args:
+        root: 隔离的旧工作区。
+        monkeypatch: 临时提供上一版的技能清单。
+    """
+    previous = workspace.skill_files()
+    previous.pop("fabloom-electrical/references/pinmux.md")
+    previous.pop("fabloom-pcb/references/emc.md")
+    previous["fabloom-pinmux/SKILL.md"] = b"old pinmux"
+    previous["fabloom-emc/SKILL.md"] = b"old emc"
+    directory = root / ".agents/skills"
+    custom = directory / "fabloom-emc/SKILL.md"
+    custom.parent.mkdir(parents=True)
+    custom.write_bytes(b"old emc")
+    with monkeypatch.context() as old:
+        old.setattr(workspace, "skill_files", lambda: previous)
+        workspace.setup(root, ["codex", "cursor"])
+    pin = ".agents/skills/fabloom-pinmux/SKILL.md"
+    managed = root / pin
+    assert pin in workspace.update(root, dry_run=True)["changes"]
+    assert managed.read_bytes() == b"old pinmux"
+    managed.write_bytes(b"user pinmux")
+    assert workspace.update(root)["conflicts"] == [pin]
+    assert managed.read_bytes() == b"user pinmux"
+    managed.write_bytes(b"old pinmux")
+    result = workspace.update(root)
+    assert (root / result["backup"] / pin).read_bytes() == b"old pinmux"
+    assert not managed.exists()
+    assert (directory / "fabloom-electrical/references/pinmux.md").is_file()
+    assert (directory / "fabloom-pcb/references/emc.md").is_file()
+    assert not workspace.update(root)["changes"]
+    assert workspace.uninstall(root)["status"] == "pass"
+    assert custom.read_bytes() == b"old emc"
+
+
 def test_rollback(root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """模拟写入中断，核对已修改文件按原内容回滚。
 
@@ -255,7 +297,7 @@ def test_rollback(root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """
     root.mkdir()
     (root / "first").write_bytes(b"original")
-    replace = workspace._replace
+    replace = files._replace
 
     def interrupt(folder: Path, name: str, data: bytes | None) -> None:
         """在第三次替换前中断写入。
@@ -272,9 +314,9 @@ def test_rollback(root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
             raise OSError("模拟中断")
         replace(folder, name, data)
 
-    monkeypatch.setattr(workspace, "_replace", interrupt)
+    monkeypatch.setattr(files, "_replace", interrupt)
     with pytest.raises(OSError, match="模拟中断"):
-        workspace._commit(
+        files._commit(
             root, {"first": (b"original", b"new"), "second": (None, b"2"), "last": (None, b"3")}
         )
     assert (root / "first").read_bytes() == b"original"

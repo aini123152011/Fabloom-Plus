@@ -10,11 +10,13 @@ from pydantic import ValidationError
 from typer.testing import CliRunner
 
 from fabloom import project
-from fabloom.adapters.kicad.author import Drawing
 from fabloom.adapters.kicad.read import board_data, native_check
-from fabloom.checks import check_connectivity, check_layout, validate_contracts
 from fabloom.cli import app
-from fabloom.integration import install_skills
+from fabloom.design import generate
+from fabloom.models.schematic import Drawing
+from fabloom.project.history import snapshot_diff
+from fabloom.verification import check_connectivity, check_layout, validate_contracts
+from fabloom.workspace.integration import install_skills
 
 ROOT = Path(__file__).resolve().parents[1]
 KICAD = pytest.mark.skipif(
@@ -107,10 +109,10 @@ def test_skills(tmp_path: Path) -> None:
         f"fabloom-{name}"
         for name in (
             "design",
+            "brainstorm",
+            "continue",
             "datasheet",
-            "pinmux",
             "electrical",
-            "emc",
             "schematic",
             "review",
             "sourcing",
@@ -121,8 +123,11 @@ def test_skills(tmp_path: Path) -> None:
             "companion",
         )
     }
-    for path in (ROOT / "skills").rglob("*.md"):
-        relative = path.relative_to(ROOT / "skills")
+    sources = {p.relative_to(ROOT / "skills") for p in (ROOT / "skills").rglob("*.md")}
+    mirror = ROOT / ".agents/skills"
+    assert {p.relative_to(mirror) for p in mirror.rglob("*.md")} == sources
+    for relative in sources:
+        path = ROOT / "skills" / relative
         assert (ROOT / ".agents/skills" / relative).read_bytes() == path.read_bytes()
         assert (Path(installed["directory"]) / relative).read_bytes() == path.read_bytes()
     reference = Path(installed["directory"]) / "fabloom-pcb/references/routing.md"
@@ -218,6 +223,13 @@ def test_disconnected_and_changed(product: Path) -> None:
         product: 可以修改的工程副本。
     """
     key = project.snapshot(product)["snapshot"]
+    manifest = product / "audit/snapshots" / key / "design.json"
+    old = json.loads(manifest.read_bytes())
+    old["schematic"].pop("functions")
+    old["board"].pop("pad_centers_mm")
+    manifest.write_text(json.dumps(old), encoding="utf8")
+    reviewed = project.inspect_design(product, include_fills=True)
+    assert snapshot_diff(product, key, reviewed=reviewed)[0] == {}
     assert project.compare_design(product, key)["changes"] == {}
     sheet, _ = project.sources(product)
     text = sheet.read_text(encoding="utf-8")
@@ -225,6 +237,8 @@ def test_disconnected_and_changed(product: Path) -> None:
         "\n".join(line for line in text.splitlines() if "(wire " not in line), encoding="utf8"
     )
     assert check_connectivity(product)["status"] == "fail"
+    with pytest.raises(ValueError, match="复核后发生变化"):
+        snapshot_diff(product, key, reviewed=reviewed)
     assert native_check(sheet)["errors"] > 0
     changes = project.compare_design(product, key)["changes"]
     assert "schematic.nets./LINK" in changes
@@ -266,17 +280,18 @@ def test_failed_drawing_does_not_publish(tmp_path: Path, product: Path) -> None:
     source = product / "hardware"
     drawing = product / "drawing.json"
     project.initialize(root, "test")
-    assert project.generate(root, drawing)["status"] == "missing"
+    assert generate(root, drawing)["status"] == "missing"
     plan = json.loads((product / "drawing.json").read_bytes())
     plan["nets"]["/OTHER"] = plan["nets"].pop("/LINK")
     candidate = root / "wrong.json"
     project.write_json(candidate, plan)
     with pytest.raises(ValueError, match="回读与计划不一致"):
-        project.generate(root, candidate, source)
+        generate(root, candidate, source)
     assert not list((root / "hardware").iterdir())
     assert not (root / ".fabloom.lock").exists()
-    report = project.generate(root, drawing, source, True)
+    report = generate(root, drawing, source, True)
     assert report["status"] == "pass" and Path(report["source"]) == source
+    assert report["operation"] == "publish_hardware"
     assert (root / "hardware/test.kicad_pcb").is_file()
 
 
@@ -309,3 +324,27 @@ def test_cli_workflow(product: Path) -> None:
             assert Path(data["images"][0]).read_bytes().startswith(b"\x89PNG")
         if name == "compare":
             assert data["changes"] == {}
+
+
+def test_cli_help() -> None:
+    """按工作阶段展示 CLI 命令，隐藏旧版技能安装命令。"""
+    runner = CliRunner()
+    help_out = runner.invoke(app, ["--help"])
+    assert help_out.exit_code == 0
+    for panel in ("工作区与客户端", "工程与原理图", "手册与选型", "PCB 与仿真", "制造与验收"):
+        assert panel in help_out.stdout
+    assert "install-skills" not in help_out.stdout
+
+
+@pytest.mark.parametrize("index", [0, 1])
+def test_incomplete_layout(tmp_path: Path, index: int) -> None:
+    """缺少成对文档时先报告缺件，避免启动 KiCad 解析单个文件。
+
+    Args:
+        tmp_path: 隔离工程目录。
+        index: 零为仅有原理图，一为仅有 PCB。
+    """
+    project.initialize(tmp_path, "partial")
+    project.sources(tmp_path)[index].write_text("partial", encoding="utf8")
+    result = check_layout(tmp_path)
+    assert result["status"] == "missing" and "PCB" in result["reason"]

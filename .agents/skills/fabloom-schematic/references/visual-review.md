@@ -11,7 +11,7 @@
    - 单页超过 45 个器件时评估是否应拆分为多页。
 2. **逐区高清审图**：
    - KiCad 执行 `fabloom render <工程> --side schematic --zones`，按分区框自动裁出局部高清 PNG 逐块核对。
-   - 嘉立创专业版导出高清整图至 `audit/schematic.png`，必要时按模块局部截图，逐区放大检查。
+   - 嘉立创专业版导出高清整图至 `audit/schematic.png`，核实当前版本后运行 `fabloom render <工程> --side schematic --confirm-export`，必要时按模块局部截图，逐区放大检查。
 3. **视觉红线逐项复核**：
    - 0 孤线、0 死线头、0 漏打连接点（Junction）或疑似十字误连；
    - 无位号/数值/标签/标题互相重叠或压在导线与器件框上；

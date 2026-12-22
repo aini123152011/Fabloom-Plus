@@ -7,19 +7,18 @@ from pathlib import Path
 
 import pytest
 
-from fabloom.acceptance import (
-    Qualification,
-    assess_product,
-    design_revision,
-    evaluate,
-    read_trials,
-    record_trial,
-)
+from fabloom.acceptance import Qualification, assess_product, evaluate, read_trials, record_trial
+from fabloom.adapters.kicad.edit import edit_board
 from fabloom.adapters.kicad.read import board_data
-from fabloom.board import BoardPlan, resolve_positions, revise_board
-from fabloom.checks import Mechanical, Pin, bypass_distances, check_tracks
-from fabloom.easyeda_revision import Move, verify_moves
-from fabloom.production import manufacture
+from fabloom.design.board import resolve_positions, revise_board
+from fabloom.design.continuation import continue_project
+from fabloom.design.easyeda_revision import Move, verify_moves
+from fabloom.manufacturing import manufacture
+from fabloom.models import Mechanical, Pin
+from fabloom.models.pcb import BoardPlan
+from fabloom.project.revision import design_revision
+from fabloom.project.tasks import State, create_task, update_task
+from fabloom.rules.pcb import bypass_distances, check_tracks
 from fabloom.sourcing import compare_parts
 
 CLI = shutil.which(os.getenv("KICAD_CLI", "kicad-cli"))
@@ -66,6 +65,28 @@ def test_trace_defects() -> None:
     assert {r["rule_id"] for r in issues} == {"PCB_TRACK_ANGLE", "PCB_TRACK_WIDTH"}
 
 
+def test_track_rounding_and_pad_branches() -> None:
+    """区分毫英寸取整和实质偏斜，保留盘外及异网盘处的直角报告。"""
+    line = dict(net="N", layer=["F.Cu"], width=[0.16], mid=[])
+    board = {
+        "coordinate_step_mm": 0.00000254,
+        "tracks": [
+            dict(line, start=[0, 0], end=[1, 1.00000254]),
+            dict(line, start=[1, 1.00000254], end=[2, 0.00000254]),
+        ],
+        "pad_centers_mm": {"R1.1": [[1, 1.002]]},
+        "pads": {"R1.1": "N"},
+        "vias": [],
+    }
+    assert not check_tracks(board, [])["issues"]
+    board["pads"]["R1.1"] = "GND"
+    assert len(check_tracks(board, [])["issues"]) == 1
+    board["pads"]["R1.1"] = "N"
+    board["pad_centers_mm"]["R1.1"] = [[1, 1.01]]
+    board["tracks"].append(dict(line, start=[4, 4], end=[5, 5.001]))
+    assert len(check_tracks(board, [])["issues"]) == 2
+
+
 def test_plan_guards(product: Path) -> None:
     """检查定位循环、接错网络和越界位号。
 
@@ -83,13 +104,95 @@ def test_plan_guards(product: Path) -> None:
             resolve_positions(BoardPlan.model_validate(plan), board, size)
 
 
-@pytest.mark.skipif(
+def test_power_partition_guards() -> None:
+    """阻止异网分区重叠、越界、无效轮廓和未按机械契约分区。"""
+    outline = [(10, 0), (20, 0), (20, 10), (10, 10)]
+    plan = {
+        "create": True,
+        "place": {"J1": {"at": [10, 5]}},
+        "inner_planes": ["GND", "+3V3"],
+        "power_partitions": {"+5V": outline},
+    }
+    for partitions in (
+        {"GND": outline},
+        {"+5V": outline, "+12V": outline},
+        {"+5V": [(0, 0), (2, 2), (4, 4)]},
+        {"+5V": [(0, 0), (2, 2), (0, 2), (2, 0)]},
+    ):
+        with pytest.raises(ValueError, match="分区"):
+            BoardPlan.model_validate({**plan, "power_partitions": partitions})
+    board = {
+        "footprints": {"J1": {}},
+        "pads": {"J1.1": "GND", "J1.2": "+3V3", "J1.3": "+5V"},
+    }
+    size = Mechanical(width_mm=20, height_mm=10, inner_planes=("GND", "+3V3"))
+    spec = BoardPlan.model_validate(plan)
+    with pytest.raises(ValueError, match="机械契约"):
+        resolve_positions(spec, board, size)
+    size.power_partitions = ["+5V"]
+    size.width_mm = 19
+    with pytest.raises(ValueError, match="超出板框"):
+        resolve_positions(spec, board, size)
+    with pytest.raises(ValueError, match="原生焊盘"):
+        resolve_positions(spec, {**board, "pads": {"J1.1": "GND", "J1.2": "+3V3"}}, size)
+
+
+KICAD_PYTHON = pytest.mark.skipif(
     not CLI
     or not Path(
         os.getenv("KICAD_PYTHON", str(Path(CLI or "kicad-cli").with_name("python.exe")))
     ).is_file(),
     reason="需要 KiCad 原生解释器",
 )
+
+
+@KICAD_PYTHON
+def test_power_partition_roundtrip(tmp_path: Path) -> None:
+    """验证三枚通孔在四层板保存重载后保留完整地和两块有效电源铜。
+
+    Args:
+        tmp_path: 用于保存独立原生板的临时目录。
+    """
+    path = tmp_path / "power.kicad_pcb"
+    path.write_text(
+        """(kicad_pcb (version 20240108) (generator "test")
+        (layers (0 "F.Cu" signal) (31 "B.Cu" signal) (36 "B.SilkS" user) (37 "F.SilkS" user)
+            (38 "B.Mask" user) (39 "F.Mask" user) (44 "Edge.Cuts" user) (49 "F.Fab" user))
+        (net 1 "GND") (net 2 "+3V3") (net 3 "+5V")
+        (footprint "Test:Pin" (layer "F.Cu") (at 0 0)
+            (property "Reference" "J1" (at 0 -2) (layer "F.SilkS"))
+            (property "Value" "Pin" (at 0 2) (layer "F.Fab"))
+            (pad "1" thru_hole circle (at 0 0) (size 1.6 1.6) (drill 0.8)
+                (layers "*.Cu" "*.Mask") (net 1 "GND"))
+            (pad "2" thru_hole circle (at -5 0) (size 1.6 1.6) (drill 0.8)
+                (layers "*.Cu" "*.Mask") (net 2 "+3V3"))
+            (pad "3" thru_hole circle (at 5 0) (size 1.6 1.6) (drill 0.8)
+                (layers "*.Cu" "*.Mask") (net 3 "+5V"))))""",
+        encoding="utf8",
+    )
+    spec = BoardPlan.model_validate(
+        {
+            "create": True,
+            "place": {"J1": {"at": [10, 5]}},
+            "inner_planes": ["GND", "+3V3"],
+            "power_partitions": {"+5V": [[12, 0], [20, 0], [20, 10], [12, 10]]},
+        }
+    )
+    size = Mechanical(width_mm=20, height_mm=10)
+    positions = resolve_positions(spec, board_data(path), size)
+    edit_board(
+        path,
+        dict(spec.model_dump(), origin=(100, 70), positions=positions, width=20, height=10),
+    )
+    saved = board_data(path, include_fills=True)
+    assert saved["copper_layers"] == ["F.Cu", "In1.Cu", "In2.Cu", "B.Cu"]
+    fills = {(f["layer"], f["net"]): f["points"] for f in saved["filled_copper"]}
+    assert set(fills) == {("In1.Cu", "GND"), ("In2.Cu", "+3V3"), ("In2.Cu", "+5V")}
+    assert max(x for x, y in fills["In2.Cu", "+3V3"]) < 112
+    assert min(x for x, y in fills["In2.Cu", "+5V"]) >= 112
+
+
+@KICAD_PYTHON
 def test_board_roundtrip(tmp_path: Path, product: Path) -> None:
     """验证局部改版重接走线并保留基线。
 
@@ -154,6 +257,7 @@ def test_trial_history(tmp_path: Path, qualification: Path) -> None:
         qualification: 实测判据目录。
     """
     root = qualification
+    (root / "product.json").write_text(json.dumps({"name": "fixture", "pending": ["旧待办"]}))
     revision = design_revision(root)
     report = tmp_path / "report.json"
     (tmp_path / "meter.txt").write_text("测试夹具数据", encoding="utf8")
@@ -190,7 +294,11 @@ def test_trial_history(tmp_path: Path, qualification: Path) -> None:
     records = read_trials(root)
     plan = Qualification.model_validate_json((root / "qualification.json").read_bytes())
     assert len(records) == 2 and evaluate(plan, records[first["record"]])["status"] == "fail"
+    create_task(root, "verify", "确认复测")
+    update_task(root, "verify", State.DONE, note="复测已通过")
+    assert continue_project(root)["trials"] == {"current": [second["record"]], "stale": []}
     (root / "spec.md").write_text("下一版", encoding="utf8")
+    assert set(continue_project(root)["trials"]["stale"]) == set(records)
     with pytest.raises(ValueError, match="过期"):
         record_trial(root, report)
     (root / "audit/trials" / first["record"] / "files/meter.txt").write_bytes(b"corrupt")

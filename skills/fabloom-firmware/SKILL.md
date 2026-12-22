@@ -1,9 +1,11 @@
 ---
 name: fabloom-firmware
-description: 按 Fabloom 的实际芯片引脚、启动条件和通信契约实现与验证固件。
+description: 在 Fabloom 工程明确要求编写、构建或验证嵌入式固件时使用。
 ---
 
 # 固件
+
+按本轮范围执行 `fabloom context <工程> --stage firmware`，沿用用户指定的 `--only`。返回 `fabloom-firmware` 时进入开发，范围缺失时按[设计入口](../fabloom-design/SKILL.md)核对交付要求。单独检查下载口和启动电平由电气阶段处理。
 
 用 `validate` 核对 GPIO、封装脚号、复用功能和电平。检查启动脚、电源稳定时间、复位默认态和下载入口。由单一契约生成引脚文件，手工逻辑放在独立模块。按产品的构建脚本编译固件，记录目标芯片、工具链版本和产物摘要。
 
